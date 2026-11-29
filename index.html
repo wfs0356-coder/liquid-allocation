@@ -102,6 +102,17 @@ tr.pend td{background:#fffaf0}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
+#cartbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;border-radius:16px;padding:9px 10px 9px 18px;display:flex;gap:10px;align-items:center;z-index:14;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:800;white-space:nowrap}
+#cartbar[hidden],#cartm[hidden]{display:none}
+#cartbar button{border:0;border-radius:10px;padding:9px 14px;font-weight:900;cursor:pointer}
+#cartbar .cb1{background:#333;color:#fff}#cartbar .cb2{background:var(--y);color:#111}
+#cartm{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:25;display:flex;align-items:center;justify-content:center}
+#cartm .box{background:#fff;border-radius:18px;max-width:680px;width:calc(100% - 24px);max-height:82vh;overflow:auto;padding:18px}
+#cartm td.nm2{white-space:normal;font-weight:800}
+.cfoot{display:flex;gap:8px;align-items:center;margin-top:14px;font-weight:800}
+.cfoot .sp{flex:1}
+.badge.cart{background:#fff;border-color:#111}
+.cancel{border:0;background:none;color:#e11d48;font-size:11.5px;font-weight:800;cursor:pointer;text-decoration:underline;padding:0 4px}
 .cnt2{display:inline-block;margin-left:8px;min-width:22px;padding:0 7px;border-radius:9px;background:#f1f2f4;color:#555;font-size:12px;line-height:20px;text-align:center;vertical-align:2px}
 .cnt2.g{background:#dcfce7;color:#15803d}
 .okp tr.okr td{background:#f3fbf6}
@@ -185,6 +196,8 @@ tr.pend td{background:#fffaf0}
     <div class="panel"><div class="ph"><h2>확정된 이동</h2><span class="sp"></span><button class="btn g" id="csv">엑셀 파일 받기</button></div><div class="ovx" id="moves"></div></div>
   </section>
 </main>
+<div id="cartbar" hidden><span id="cartTxt"></span><button class="cb1" id="cartOpen">장바구니 보기</button><button class="cb2" id="cartGo">요청하기</button></div>
+<div id="cartm" hidden><div class="box"><div class="ph"><h2>장바구니</h2><span class="sp"></span><button class="btn g" id="cartClose">닫기</button></div><div class="small" style="margin-bottom:8px">[요청하기]를 눌러야 상대 매장에 요청이 갑니다.</div><div class="ovx"><table id="cartTb"></table></div><div class="cfoot"><span id="cartSum"></span><span class="sp"></span><button class="btn g" id="cartEmpty">비우기</button><button class="btn" id="cartGo2">요청하기</button></div></div></div>
 <div id="toast" hidden></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -206,6 +219,13 @@ function tid(to,code,from){return S[to]+'__'+code+'__'+S[from];}
 function docs(){return Object.keys(T).map(function(k){var d=T[k];return d?Object.assign({_id:k},d):null;}).filter(function(d){return d&&d.qty>0;});}
 function isSp(d){return /__sp$/.test(d._id);}
 function sent(d){return d.status==='ok'?d.send:(d.status==='no'?0:d.qty);}
+var cart={};
+function cartKey(){return 'alloc_cart_'+me;}
+function loadCart(){cart={};try{var x=JSON.parse(localStorage.getItem(cartKey())||'{}');if(x&&typeof x==='object')cart=x;}catch(e){}}
+function saveCart(){try{localStorage.setItem(cartKey(),JSON.stringify(cart));}catch(e){}}
+function cQty(code,from){return cart[code+'__'+from]||0;}
+function cartLines(){return Object.keys(cart).filter(function(k){return cart[k]>0;}).map(function(k){var p=k.split('__');return {code:p[0],from:+p[1],qty:cart[k]};}).filter(function(l){return byCode[l.code]&&l.from>=0&&l.from<N&&l.from!==me;});}
+function capOf(code,from){var it=byCode[code];return it?Math.max(0,effStock(it)[from]+okSend(me,code,from)):0;}
 function myQty(code,from){var k=code+'__'+from;if(edits.hasOwnProperty(k))return edits[k];var d=T[tid(me,code,from)];return d?d.qty:0;}
 function stInfo(d){
   if(!d||d.status==='pending'||!d.status)return {c:'s-wait',t:'대기'};
@@ -220,7 +240,7 @@ function head(tb,arr){var h=el('tr');arr.forEach(function(x){var th=el('th',x[1]
 function nameOf(code){return byCode[code]?byCode[code][1]:code;}
 
 function showMe(){$('me').textContent=me>=0?S[me]:'매장 선택';}
-function openGate(){var g=$('gbtns');g.textContent='';S.forEach(function(s,i){var b=el('button','sbtn',s);b.addEventListener('click',function(){me=i;edits={};inDraft={};cur=null;spEdits={};try{localStorage.setItem('alloc_store',String(me));}catch(e){}$('gate').hidden=true;showMe();renderAll();});g.appendChild(b);});$('gate').hidden=false;}
+function openGate(){var g=$('gbtns');g.textContent='';S.forEach(function(s,i){var b=el('button','sbtn',s);b.addEventListener('click',function(){me=i;edits={};inDraft={};cur=null;spEdits={};loadCart();try{localStorage.setItem('alloc_store',String(me));}catch(e){}$('gate').hidden=true;showMe();renderAll();});g.appendChild(b);});$('gate').hidden=false;}
 function setStatus(on,t){$('dot').className='dot '+(on?'on':'off');$('status').textContent=t;}
 $('asof').textContent='재고 = 포스 '+D.asOf+' 재고 ± 확정된 이동(실시간, 파란 숫자). 큰 숫자 = 다른 매장 재고, 판매는 최근 3개월. 카드를 누르면 매장별로 골라 요청할 수 있습니다.';
 
@@ -252,6 +272,8 @@ function renderPick(){
     c.appendChild(el('div','nm',it[1]));
     var sb=el('div','sb');sb.appendChild(document.createTextNode('우리 재고 '));sb.appendChild(el('b','',String(stock[me])));sb.appendChild(document.createTextNode(' · 판매 '));sb.appendChild(el('b','',String(sales[me])));c.appendChild(sb);
     var bt=el('div','bt');var big=el('div','big',String(others));big.appendChild(el('small','','개'));bt.appendChild(big);
+    var inCart=0;for(var f2=0;f2<N;f2++)if(f2!==me)inCart+=cQty(code,f2);
+    if(inCart>0&&!(mine>0)){var bc=el('span','badge cart');bc.appendChild(el('i'));bc.appendChild(document.createTextNode('담음 '+inCart));bt.appendChild(bc);}
     if(mine>0){
       var worst='ok';for(var f=0;f<N;f++){if(f===me||myQty(code,f)<=0)continue;var si=reqState(code,f).c;if(si==='s-wait')worst='wait';else if(si==='s-no'&&worst!=='wait')worst='no';}
       var bd=el('span','badge mine '+worst);bd.appendChild(el('i'));bd.appendChild(document.createTextNode('요청 '+mine));bt.appendChild(bd);
@@ -277,14 +299,15 @@ function renderSide(){
   var x=el('button','btn g','닫기');x.addEventListener('click',function(){cur=null;renderPick();});hdr.appendChild(x);sd.appendChild(hdr);
   sd.appendChild(el('div','st-name',it[1]));
   var others=0,sumSales=0,mine=0;for(var s=0;s<N;s++){sumSales+=sales[s];if(s!==me){others+=Math.max(0,stock[s]);mine+=myQty(code,s);}}
-  var k=el('div','kpis');[['우리 재고',stock[me]],['다른 매장 재고',others],['내 요청',mine]].forEach(function(a){var d=el('div','kpi');d.appendChild(el('span','',a[0]));d.appendChild(el('b','',String(a[1])));k.appendChild(d);});sd.appendChild(k);
+  var inC=0;for(var s3=0;s3<N;s3++)if(s3!==me)inC+=cQty(code,s3);
+  var k=el('div','kpis');[['우리 재고',stock[me]],['다른 매장 재고',others],['요청함 / 담음',mine+' / '+inC]].forEach(function(a){var d=el('div','kpi');d.appendChild(el('span','',a[0]));d.appendChild(el('b','',String(a[1])));k.appendChild(d);});sd.appendChild(k);
   var tb=el('table');head(tb,[['매장 · 상태'],['재고',1],['3개월 판매',1],['요청',1]]);
   var order=[];for(var s2=0;s2<N;s2++)order.push(s2);
   order.sort(function(x,y){return (y===me)-(x===me)||stock[y]-stock[x]||sales[y]-sales[x];});
   var top=-1,mx=0;for(var i=0;i<N;i++)if(sales[i]>mx){mx=sales[i];top=i;}
   order.forEach(function(s){
-    var mxq=Math.max(0,stock[s]+(s===me?0:okSend(me,code,s))),cq=s===me?0:myQty(code,s);
-    var r=el('tr',s===me?'mine':(mxq<=0&&cq<=0?'none':''));
+    var mxq=Math.max(0,stock[s]+(s===me?0:okSend(me,code,s))),cq=s===me?0:cQty(code,s),sub=s===me?0:myQty(code,s);
+    var r=el('tr',s===me?'mine':(mxq<=0&&cq<=0&&sub<=0?'none':''));
     var c0=cell(r,S[s]+(s===me?' (우리)':''));if(s===top)c0.appendChild(el('span','tag','판매1위'));
     var sc1=num(r,stock[s]);if(stock[s]>0)sc1.style.fontWeight='900';dtag(sc1,dlt(code,s));num(r,sales[s]);
     var qc=el('td','n');
@@ -296,20 +319,56 @@ function renderSide(){
       st.appendChild(mi);st.appendChild(inp);st.appendChild(pl);qc.appendChild(st);
     }
     r.appendChild(qc);
-    if(s!==me&&cq>0){var si=reqState(code,s);var sl=el('div','sline');sl.appendChild(el('span',si.c,'내 요청 '+si.t));c0.appendChild(sl);}
+    if(s!==me&&sub>0){var si=reqState(code,s);var sl=el('div','sline');sl.appendChild(el('span',si.c,'요청함 '+sub+'개 · '+si.t));
+      if(si.c==='s-wait'){(function(from){var cx=el('button','cancel','취소');cx.addEventListener('click',function(){writeReq(code,from,0);toast('요청을 취소했습니다');});sl.appendChild(cx);})(s);}
+      c0.appendChild(sl);}
+    if(s!==me&&cq>0){c0.appendChild(el('div','sline small','장바구니 '+cq+'개'+(sub>0?' (요청하면 '+cq+'개로 바뀜)':'')));}
     if(s!==me){var who=docs().filter(function(d){return d.item===code&&d.from===S[s]&&d.to!==S[me];}).map(function(d){return d.to.replace(/점$/,'')+' '+d.qty+'개';});if(who.length)c0.appendChild(el('div','oth','다른 요청: '+who.join(', ')));}
     tb.appendChild(r);
   });
   var w=el('div','ovx');w.appendChild(tb);sd.appendChild(w);
-  sd.appendChild(el('div','hint','수량을 바꾸면 상대 매장에 다시 "대기"로 갑니다. 0이면 요청 취소.'));
+  sd.appendChild(el('div','hint','수량을 넣으면 장바구니에 담깁니다. 화면 아래 [요청하기]를 눌러야 상대 매장에 요청이 갑니다.'));
   var cl=el('button','btn r','내 요청 모두 취소');cl.id='clear';cl.style.marginTop='12px';sd.appendChild(cl);bindClear();
 }
 function setQty(code,from,q,max){
   q=Math.max(0,Math.min(max,q|0));
-  var k=code+'__'+from;edits[k]=q;
-  clearTimeout(timers[k]);timers[k]=setTimeout(function(){writeReq(code,from,q);},300);
-  renderAll();
+  var k=code+'__'+from;if(q>0)cart[k]=q;else delete cart[k];saveCart();
+  renderPick();renderCart();
 }
+function renderCart(){
+  var ls=cartLines(),n=0;ls.forEach(function(l){n+=l.qty;});
+  $('cartbar').hidden=!(ls.length&&tab==='pick'&&me>=0);
+  $('cartTxt').textContent='장바구니 '+ls.length+'종 · '+n+'개';
+  if($('cartm').hidden)return;
+  var tb=$('cartTb');tb.textContent='';
+  if(!ls.length){var r0=el('tr'),c=el('td','empty','장바구니가 비었습니다.');c.colSpan=4;r0.appendChild(c);tb.appendChild(r0);}
+  else{head(tb,[['액상'],['가져올 매장'],['수량',1],['']]);
+    ls.sort(function(a,b){return nameOf(a.code)<nameOf(b.code)?-1:1;}).forEach(function(l){
+      var r=el('tr');var c1=cell(r,nameOf(l.code));c1.className='nm2';
+      var sub=myQty(l.code,l.from);if(sub>0)c1.appendChild(el('div','small','이미 요청함 '+sub+'개 → '+l.qty+'개로 바뀜'));
+      cell(r,S[l.from]);
+      var cap=capOf(l.code,l.from),qc=el('td','n'),st=el('span','stp');
+      var mi=el('button','','−'),inp=el('input'),pl=el('button','','+');inp.type='number';inp.min=0;inp.max=cap;inp.value=l.qty;pl.disabled=l.qty>=cap;
+      mi.addEventListener('click',function(){setQty(l.code,l.from,l.qty-1,cap);});pl.addEventListener('click',function(){setQty(l.code,l.from,l.qty+1,cap);});inp.addEventListener('change',function(){setQty(l.code,l.from,parseInt(inp.value,10)||0,cap);});
+      st.appendChild(mi);st.appendChild(inp);st.appendChild(pl);qc.appendChild(st);r.appendChild(qc);
+      var dc=el('td');var del=el('button','cancel','삭제');del.addEventListener('click',function(){setQty(l.code,l.from,0,cap);});dc.appendChild(del);r.appendChild(dc);
+      tb.appendChild(r);});}
+  $('cartSum').textContent='합계 '+ls.length+'종 · '+n+'개';
+}
+function submitCart(){
+  var ls=cartLines();if(!ls.length||!db||me<0)return;
+  var b=db.batch(),now=Date.now();
+  ls.forEach(function(l){var q=Math.min(l.qty,capOf(l.code,l.from));if(q>0)b.set(col.doc(tid(me,l.code,l.from)),{to:S[me],from:S[l.from],item:l.code,qty:q,at:now,status:'pending',send:0,rat:0});});
+  ['cartGo','cartGo2'].forEach(function(i){$(i).disabled=true;});
+  b.commit().then(function(){cart={};saveCart();$('cartm').hidden=true;toast('요청했습니다 · '+ls.length+'건','ok');renderAll();})
+   .catch(function(){toast('요청하지 못했습니다. 다시 눌러 주세요','no');})
+   .then(function(){['cartGo','cartGo2'].forEach(function(i){$(i).disabled=false;});});
+}
+$('cartOpen').addEventListener('click',function(){$('cartm').hidden=false;renderCart();});
+$('cartClose').addEventListener('click',function(){$('cartm').hidden=true;});
+$('cartm').addEventListener('click',function(e){if(e.target===$('cartm'))$('cartm').hidden=true;});
+$('cartEmpty').addEventListener('click',function(){cart={};saveCart();renderPick();renderCart();});
+$('cartGo').addEventListener('click',submitCart);$('cartGo2').addEventListener('click',submitCart);
 function writeReq(code,from,q){
   if(!col||me<0)return;
   var ref=col.doc(tid(me,code,from));
@@ -569,7 +628,7 @@ function effStock(it){var x=DL[it[0]];return x?it[3].map(function(v,i){return v+
 function dlt(code,s){var x=DL[code];return x?x[s]:0;}
 function okSend(to,code,from){var d=T[tid(to,code,from)];return d&&d.status==='ok'?(d.send||0):0;}
 function dtag(td,v){if(!v)return;var t=el('span','dtag',(v>0?'+':'')+v);t.title='확정된 이동 반영';td.appendChild(t);}
-function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderLive();renderResult();}
+function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderLive();renderResult();renderCart();}
 
 // ---------- 이벤트 ----------
 $('chg').addEventListener('click',openGate);
@@ -595,7 +654,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(t){
 });
 
 // ---------- 실시간 연결 ----------
-showMe();if(me<0)openGate();
+loadCart();showMe();if(me<0)openGate();
 renderAll();
 try{
   firebase.initializeApp(cfg);
