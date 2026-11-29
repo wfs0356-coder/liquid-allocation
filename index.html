@@ -104,6 +104,8 @@ tr.pend td{background:#fffaf0}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
+.pendtag{display:inline-block;margin-left:6px;font-size:11px;font-weight:800;color:#c2410c;background:#ffedd5;border-radius:5px;padding:1px 6px}
+#spSave{padding:11px 18px}#spSave:disabled{opacity:.35;cursor:default}
 .xbtn{width:30px;height:30px;border:0;border-radius:8px;background:#fff0f3;color:#e11d48;font-size:18px;font-weight:900;cursor:pointer;line-height:1}
 .kcards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
 .kc{border-radius:14px;padding:12px 14px;cursor:pointer;border:2px solid transparent}
@@ -200,7 +202,7 @@ tr.pend td{background:#fffaf0}
     </div>
     <div class="panel">
       <div class="ph"><h2>우리 매장 불용 등록<span class="mytag" id="spMyTag"></span></h2><span class="small">불용으로 판단한 액상에 수량을 넣으면 다른 매장에 바로 보입니다. 0이면 등록 취소.</span></div>
-      <div class="srch"><input type="search" id="spQ" placeholder="우리 매장 액상 검색"><button class="tg chip" id="spMine">등록한 것만</button></div>
+      <div class="srch"><input type="search" id="spQ" placeholder="우리 매장 액상 검색"><button class="btn" id="spSave" disabled>등록하기</button><button class="tg chip" id="spMine">등록한 것만</button></div>
       <div class="ovx" style="margin-top:10px"><table class="reg" id="spReg"></table></div>
     </div>
   </section>
@@ -269,7 +271,8 @@ function nameOf(code){return byCode[code]?byCode[code][1]:code;}
 function showMe(){$('me').textContent=me>=0?S[me]:'매장 선택';}
 function openGate(){var g=$('gbtns');g.textContent='';S.forEach(function(s,i){var b=el('button','sbtn',s);b.addEventListener('click',function(){me=i;edits={};inDraft={};cur=null;spEdits={};loadCart();try{localStorage.setItem('alloc_store',String(me));}catch(e){}$('gate').hidden=true;showMe();renderAll();});g.appendChild(b);});$('gate').hidden=false;}
 function setStatus(on,t){$('dot').className='dot '+(on?'on':'off');$('status').textContent=t;}
-$('asof').textContent='재고 = 포스 '+D.asOf+' 재고 ± 확정된 이동(실시간, 파란 숫자). 큰 숫자 = 다른 매장 재고, 판매는 최근 3개월. 카드를 누르면 매장별로 골라 요청할 수 있습니다.';
+function setAsof(){$('asof').textContent='재고 = 포스 '+D.asOf+' 재고 ± 확정된 이동(실시간, 파란 숫자). 큰 숫자 = 다른 매장 재고, 판매는 최근 3개월. 카드를 누르면 매장별로 골라 요청할 수 있습니다.';}
+setAsof();
 
 // ---------- 액상 요청 ----------
 function num(tr,v){var td=cell(tr,v>0?v:(v<0?v:'–'),1);if(!v)td.className='n z';return td;}
@@ -616,7 +619,7 @@ function renderSurplus(){
     if(q&&it[1].toLowerCase().indexOf(q)<0)return;
     if(++shown>200)return;
     var tr=el('tr',cur>0?'mine':'');
-    var nc=cell(tr,it[1]);if(it[2])nc.appendChild(el('span','stop',' 판매중지'));
+    var nc=cell(tr,it[1]);if(it[2])nc.appendChild(el('span','stop',' 판매중지'));if(spEdits.hasOwnProperty(code)&&spEdits[code]!==savedSp(code))nc.appendChild(el('span','pendtag','등록 전 (현재 '+savedSp(code)+'개)'));
     dtag(num(tr,es),dlt(code,me));num(tr,it[4][me]);
     var qc=el('td','n');var st=el('span','stp');var mi=el('button','','−');mi.disabled=cur<=tk;
     var inp=el('input');inp.type='number';inp.min=tk;inp.max=stock;inp.value=cur;inp.inputMode='numeric';
@@ -627,27 +630,39 @@ function renderSurplus(){
     var who=docs().filter(function(d){return isSp(d)&&d.from===S[me]&&d.item===code&&d.status==='ok'&&d.send>0;}).map(function(d){return d.to.replace(/점$/,'')+' '+d.send;});
     cell(tr,(tk?'가져감 '+tk+'개'+(who.length?' ('+who.join(', ')+')':''):'')).className='taken';
     var xc=el('td','n');
-    if(cur>0&&tk===0){var xb=el('button','xbtn','×');xb.title='불용 등록 취소';xb.addEventListener('click',function(){setSp(code,0,stock);toast('불용 등록을 취소했습니다');});xc.appendChild(xb);}
-    else if(cur>0&&tk>0)xc.appendChild(el('span','small','가져간 수량 있음'));
+    if(savedSp(code)>0&&tk===0){var xb=el('button','xbtn','×');xb.title='불용 등록 취소';xb.addEventListener('click',function(){delete spEdits[code];writeSp(code,0).then(function(){toast('불용 등록을 취소했습니다');},function(){toast('취소하지 못했습니다','no');});});xc.appendChild(xb);}
+    else if(savedSp(code)>0&&tk>0)xc.appendChild(el('span','small','가져간 수량 있음'));
     tr.appendChild(xc);
     tb.appendChild(tr);
   });
   if(!shown){var e=el('tr'),c2=el('td','empty','해당하는 액상이 없습니다.');c2.colSpan=6;e.appendChild(c2);tb.appendChild(e);}
   $('spMine').classList.toggle('on',spF.mine);
+  var pn=pendingSp().length;$('spSave').disabled=!pn;$('spSave').textContent=pn?'등록하기 · '+pn+'건':'등록하기';
   var mt=$('spMyTag');mt.textContent=me>=0?S[me]:'';mt.style.background=me>=0?SC[me%SC.length]:'transparent';
 }
+function savedSp(code){var d=SP[spId(me,code)];return d?d.qty:0;}
+function pendingSp(){return Object.keys(spEdits).filter(function(c){return spEdits[c]!==savedSp(c);});}
 function setSp(code,q,max){
-  q=Math.max(0,Math.min(max,q|0));spEdits[code]=q;
-  clearTimeout(spTimers[code]);spTimers[code]=setTimeout(function(){
-    if(!spCol||me<0)return;var ref=spCol.doc(spId(me,code));
-    db.runTransaction(function(tx){return tx.get(ref).then(function(x){
-      var tk=x.exists?(x.data().taken||0):0,v=Math.max(q,tk);
-      if(v<=0){if(x.exists)tx.delete(ref);return;}
-      tx.set(ref,{store:S[me],item:code,qty:v,at:Date.now(),taken:tk});
-    });}).catch(function(){delete spEdits[code];renderSurplus();setStatus(false,'저장 실패 — 인터넷 연결을 확인해 주세요');});
-  },300);
+  q=Math.max(0,Math.min(max,q|0));
+  if(q===savedSp(code))delete spEdits[code];else spEdits[code]=q;
   renderSurplus();
 }
+function writeSp(code,q){
+  if(!spCol||me<0)return Promise.reject();var ref=spCol.doc(spId(me,code));
+  return db.runTransaction(function(tx){return tx.get(ref).then(function(x){
+    var tk=x.exists?(x.data().taken||0):0,v=Math.max(q,tk);
+    if(v<=0){if(x.exists)tx.delete(ref);return;}
+    tx.set(ref,{store:S[me],item:code,qty:v,at:Date.now(),taken:tk});
+  });});
+}
+$('spSave').addEventListener('click',function(){
+  var ps=pendingSp();if(!ps.length)return;var b=$('spSave');b.disabled=true;b.textContent='등록 중';
+  Promise.all(ps.map(function(c){return writeSp(c,spEdits[c]).then(function(){return true;},function(){return false;});})).then(function(r){
+    var ok=r.filter(Boolean).length;b.textContent='등록하기';
+    if(ok===ps.length)toast('등록했습니다 · '+ok+'건','ok');else toast(ok+'건 등록, '+(ps.length-ok)+'건 실패 — 다시 눌러 주세요','no');
+    renderSurplus();
+  });
+});
 function cancelTake(code,from,done){
   if(!col||me<0)return;
   var sref=spCol.doc(spId(from,code)),tref=col.doc(tid(me,code,from)+'__sp');
@@ -768,6 +783,13 @@ try{
   firebase.initializeApp(cfg);
   db=firebase.firestore();col=db.collection('transfers');
   spCol=db.collection('surplus');
+  // 포스 연동용: inventory/latest 문서에 {json: DATA와 같은 형식 문자열}이 들어오면 실시간 교체
+  db.collection('inventory').doc('latest').onSnapshot(function(x){
+    if(!x.exists)return;try{var nd=JSON.parse(x.data().json||'null');
+      if(!nd||!nd.items||JSON.stringify(nd.stores)!==JSON.stringify(S)||!nd.days)return;
+      D=nd;items=nd.items;byCode={};items.forEach(function(it){byCode[it[0]]=it;});setAsof();renderAll();
+    }catch(e){}
+  },function(){});
   spCol.onSnapshot(function(qs){var m={};qs.forEach(function(d){m[d.id]=d.data();});SP=m;
     Object.keys(spEdits).forEach(function(k){var d=SP[spId(me,k)];if((d?d.qty:0)===spEdits[k])delete spEdits[k];});renderSurplus();},function(){});
   var timeout=setTimeout(function(){setStatus(false,'연결이 늦어지고 있습니다');},10000);
