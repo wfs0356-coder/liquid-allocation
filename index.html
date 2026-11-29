@@ -104,6 +104,7 @@ tr.pend td{background:#fffaf0}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
+.xbtn{width:30px;height:30px;border:0;border-radius:8px;background:#fff0f3;color:#e11d48;font-size:18px;font-weight:900;cursor:pointer;line-height:1}
 .kcards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
 .kc{border-radius:14px;padding:12px 14px;cursor:pointer;border:2px solid transparent}
 .kc span{display:block;font-size:12px;font-weight:800}
@@ -606,7 +607,7 @@ function renderSurplus(){
   });
   // 등록 표
   var tb=$('spReg');tb.textContent='';
-  head(tb,[['액상'],['우리 재고',1],['3개월 판매',1],['불용 수량',1],['가져간 매장']]);
+  head(tb,[['액상'],['우리 재고',1],['3개월 판매',1],['불용 수량',1],['가져간 매장'],['']]);
   var q=spF.q.trim().toLowerCase(),shown=0;
   items.forEach(function(it){
     var code=it[0],es=effStock(it)[me],cur=spQty(me,code),spd=SP[spId(me,code)],tk=spd?(spd.taken||0):0,stock=Math.max(0,es+tk);
@@ -625,9 +626,13 @@ function renderSurplus(){
     st.appendChild(mi);st.appendChild(inp);st.appendChild(pl);qc.appendChild(st);tr.appendChild(qc);
     var who=docs().filter(function(d){return isSp(d)&&d.from===S[me]&&d.item===code&&d.status==='ok'&&d.send>0;}).map(function(d){return d.to.replace(/점$/,'')+' '+d.send;});
     cell(tr,(tk?'가져감 '+tk+'개'+(who.length?' ('+who.join(', ')+')':''):'')).className='taken';
+    var xc=el('td','n');
+    if(cur>0&&tk===0){var xb=el('button','xbtn','×');xb.title='불용 등록 취소';xb.addEventListener('click',function(){setSp(code,0,stock);toast('불용 등록을 취소했습니다');});xc.appendChild(xb);}
+    else if(cur>0&&tk>0)xc.appendChild(el('span','small','가져간 수량 있음'));
+    tr.appendChild(xc);
     tb.appendChild(tr);
   });
-  if(!shown){var e=el('tr'),c2=el('td','empty','해당하는 액상이 없습니다.');c2.colSpan=5;e.appendChild(c2);tb.appendChild(e);}
+  if(!shown){var e=el('tr'),c2=el('td','empty','해당하는 액상이 없습니다.');c2.colSpan=6;e.appendChild(c2);tb.appendChild(e);}
   $('spMine').classList.toggle('on',spF.mine);
   var mt=$('spMyTag');mt.textContent=me>=0?S[me]:'';mt.style.background=me>=0?SC[me%SC.length]:'transparent';
 }
