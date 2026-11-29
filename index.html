@@ -101,6 +101,7 @@ tr.pend td{background:#fffaf0}
 .sbtn{padding:15px;border:1.5px solid var(--line);background:#fff;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer;text-align:left}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
+.cbtn{margin-top:8px;width:100%}
 .card .from{display:inline-block;align-self:flex-start;font-size:11.5px;font-weight:800;color:#fff;border-radius:6px;padding:2px 7px}
 .card.spc{border-left-width:6px}
 .chip i.sd{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
@@ -424,7 +425,17 @@ function renderSurplus(){
     var fr=el('div','from',d.store+' 불용');fr.style.background=col0;c.appendChild(fr);
     c.appendChild(el('div','nm',it[1]));
     var sb=el('div','sb');sb.appendChild(document.createTextNode('등록 '+d.qty+' · 우리 판매 '));sb.appendChild(el('b','',String(it[4][me])));c.appendChild(sb);
-    var mineT=T[tid(me,d.item,fi)+'__sp'];if(mineT&&mineT.status==='ok'&&mineT.send>0)c.appendChild(el('div','taken','내가 가져감 '+mineT.send+'개'));
+    var mineT=T[tid(me,d.item,fi)+'__sp'];
+    if(mineT&&mineT.status==='ok'&&mineT.send>0){
+      c.appendChild(el('div','taken','내가 가져감 '+mineT.send+'개'));
+      var cb=el('button','btn r cbtn','가져가기 취소'),cmsg=el('div','warn');
+      (function(item,from,btn,m){var armed=false,tm=null;btn.addEventListener('click',function(){
+        if(!armed){armed=true;btn.textContent='한 번 더 누르면 취소';tm=setTimeout(function(){armed=false;btn.textContent='가져가기 취소';},3000);return;}
+        clearTimeout(tm);btn.disabled=true;btn.textContent='취소 중';
+        cancelTake(item,from,function(err){btn.disabled=false;btn.textContent='가져가기 취소';armed=false;if(err)m.textContent=err;});
+      });})(d.item,fi,cb,cmsg);
+      c.appendChild(cb);c.appendChild(cmsg);
+    }
     var bt=el('div','bt');var big=el('div','big',String(r.left));big.appendChild(el('small','','개 남음'));bt.appendChild(big);c.appendChild(bt);
     if(r.left>0){
       var tk=el('div','take');var msg=el('div','warn');var inp=el('input');inp.type='number';inp.min=1;inp.max=r.left;inp.value=Math.min(r.left,1);inp.inputMode='numeric';
@@ -472,6 +483,16 @@ function setSp(code,q,max){
     });}).catch(function(){delete spEdits[code];renderSurplus();setStatus(false,'저장 실패 — 인터넷 연결을 확인해 주세요');});
   },300);
   renderSurplus();
+}
+function cancelTake(code,from,done){
+  if(!col||me<0)return;
+  var sref=spCol.doc(spId(from,code)),tref=col.doc(tid(me,code,from)+'__sp');
+  db.runTransaction(function(tx){return Promise.all([tx.get(sref),tx.get(tref)]).then(function(r){
+    if(!r[1].exists)return;
+    var tr=r[1].data(),old=tr.status==='ok'?(tr.send||0):0;
+    if(r[0].exists){var tk=r[0].data().taken||0;tx.update(sref,{taken:Math.max(0,tk-old)});}
+    tx.delete(tref);
+  });}).then(function(){done&&done(null);}).catch(function(){done&&done('취소하지 못했습니다. 잠시 후 다시 눌러 주세요.');});
 }
 function takeSurplus(code,from,n,done){
   if(!col||me<0)return;
