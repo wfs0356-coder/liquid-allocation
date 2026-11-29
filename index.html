@@ -104,6 +104,16 @@ tr.pend td{background:#fffaf0}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
+.kcards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.kc{border-radius:14px;padding:12px 14px;cursor:pointer;border:2px solid transparent}
+.kc span{display:block;font-size:12px;font-weight:800}
+.kc b{font-size:22px;font-weight:900}.kc small{font-size:12px;font-weight:700;margin-left:4px;color:#666}
+.kc.on{border-color:#111}
+.g-none{background:#fde8ec;color:#be123c}.g-bad{background:#ffedd5;color:#c2410c}.g-warn{background:#fef9c3;color:#a16207}.g-stop{background:#f1f2f4;color:#555}
+.gtag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:900}
+#slTb tr.sr{cursor:pointer}#slTb tr.sr:hover td{background:#fafafa}
+#slTb td.nm3{white-space:normal;font-weight:800}
+@media (max-width:640px){.kcards{grid-template-columns:repeat(2,1fr)}}
 #cartbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;border-radius:16px;padding:9px 10px 9px 18px;display:flex;gap:10px;align-items:center;z-index:14;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:800;white-space:nowrap}
 #cartbar[hidden],#cartm[hidden],#ktm[hidden]{display:none}
 #ktm{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:26;display:flex;align-items:center;justify-content:center}
@@ -153,6 +163,7 @@ tr.pend td{background:#fffaf0}
     <div class="tab on" data-tab="pick">액상 요청</div>
     <div class="tab" data-tab="inbox">받은 요청<span class="cnt" id="inCnt" hidden></span></div>
     <div class="tab" data-tab="surplus">불용 재고</div>
+    <div class="tab" data-tab="slow">판매 부진</div>
     <div class="tab" data-tab="live">전체 현황</div>
     <div class="tab" data-tab="result">이동 지시서</div>
   </div>
@@ -190,6 +201,15 @@ tr.pend td{background:#fffaf0}
       <div class="ph"><h2>우리 매장 불용 등록<span class="mytag" id="spMyTag"></span></h2><span class="small">불용으로 판단한 액상에 수량을 넣으면 다른 매장에 바로 보입니다. 0이면 등록 취소.</span></div>
       <div class="srch"><input type="search" id="spQ" placeholder="우리 매장 액상 검색"><button class="tg chip" id="spMine">등록한 것만</button></div>
       <div class="ovx" style="margin-top:10px"><table class="reg" id="spReg"></table></div>
+    </div>
+  </section>
+  <section id="slow" hidden>
+    <div class="panel mb">
+      <div class="ph"><h2>판매 부진 현황</h2><span class="small" id="slNote"></span></div>
+      <div class="kcards" id="slCards"></div>
+      <div class="chips" id="slCat"></div>
+      <div class="chips" id="slView"></div>
+      <div class="ovx"><table id="slTb"></table></div>
     </div>
   </section>
   <section id="live" hidden>
@@ -655,7 +675,63 @@ function effStock(it){var x=DL[it[0]];return x?it[3].map(function(v,i){return v+
 function dlt(code,s){var x=DL[code];return x?x[s]:0;}
 function okSend(to,code,from){var d=T[tid(to,code,from)];return d&&d.status==='ok'?(d.send||0):0;}
 function dtag(td,v){if(!v)return;var t=el('span','dtag',(v>0?'+':'')+v);t.title='확정된 이동 반영';td.appendChild(t);}
-function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderLive();renderResult();renderCart();}
+// ---------- 판매 부진 ----------
+var CATS=['액상','코일','파츠','기기'],TH={'액상':[90,180],'코일':[180,365],'파츠':[180,365],'기기':[180,365]};
+var slF={cat:'액상',view:'all',g:'all'};
+function catOf(it){return it[5]||'액상';}
+function slowRows(){
+  var rows=[];
+  items.forEach(function(it){
+    if(catOf(it)!==slF.cat)return;
+    var es=effStock(it),sales=it[4],st=0,daily=0,sold=0;
+    if(slF.view==='me'){if(me<0)return;st=Math.max(0,es[me]);sold=sales[me];daily=sales[me]/D.days[me];}
+    else{for(var i=0;i<N;i++){st+=Math.max(0,es[i]);sold+=sales[i];daily+=sales[i]/D.days[i];}}
+    if(st<=0)return;
+    var th=TH[catOf(it)],cov=daily>0?st/daily:Infinity,g=null;
+    if(it[2])g='stop';else if(daily<=0)g='none';else if(cov>th[1])g='bad';else if(cov>th[0])g='warn';
+    if(!g)return;
+    var worst=-1,wc=-1;for(var j=0;j<N;j++){var sj=Math.max(0,es[j]);if(sj<=0)continue;var dj=sales[j]/D.days[j],cj=dj>0?sj/dj:Infinity;if(cj>wc||(cj===wc&&sj>Math.max(0,es[worst]))){wc=cj;worst=j;}}
+    var other=0;for(var k=0;k<N;k++)if(k!==me)other+=Math.max(0,es[k]);
+    rows.push({it:it,st:st,sold:sold,cov:cov,g:g,worst:worst,wst:worst>=0?Math.max(0,es[worst]):0,other:other});
+  });
+  return rows;
+}
+function renderSlow(){
+  if(tab!=='slow')return;
+  var GN={none:'무판매',bad:'부진',warn:'주의',stop:'판매중지'},th=TH[slF.cat];
+  $('slNote').textContent='재고 일수 = 재고 ÷ 최근 3개월 하루 평균 판매. '+slF.cat+' 기준: 부진 '+th[1]+'일 치 초과 · 주의 '+th[0]+'~'+th[1]+'일 치 · 무판매 = 3개월 판매 0. 재고는 확정된 이동 반영.';
+  var cc=$('slCat');cc.textContent='';
+  CATS.forEach(function(c){var b=el('button','chip'+(slF.cat===c?' on':''),c);b.addEventListener('click',function(){slF.cat=c;slF.g='all';renderSlow();});cc.appendChild(b);});
+  var vv=$('slView');vv.textContent='';
+  [['all','전 매장 합산'],['me',(me>=0?S[me]:'우리 매장')+'만']].forEach(function(v){var b=el('button','chip'+(slF.view===v[0]?' on':''),v[1]);b.addEventListener('click',function(){slF.view=v[0];renderSlow();});vv.appendChild(b);});
+  var rows=slowRows(),sum={none:[0,0],bad:[0,0],warn:[0,0],stop:[0,0]};
+  rows.forEach(function(r){sum[r.g][0]++;sum[r.g][1]+=r.st;});
+  var kc=$('slCards');kc.textContent='';
+  ['none','bad','warn','stop'].forEach(function(g){var d=el('div','kc g-'+g+(slF.g===g?' on':''));d.appendChild(el('span','',GN[g]));var bb=el('b','',String(sum[g][0]));bb.appendChild(el('small','','품목 · '+sum[g][1]+'개'));d.appendChild(bb);
+    d.addEventListener('click',function(){slF.g=slF.g===g?'all':g;renderSlow();});kc.appendChild(d);});
+  var tb=$('slTb');tb.textContent='';
+  var has=items.some(function(it){return catOf(it)===slF.cat;});
+  if(!has){var r0=el('tr'),c0=el('td','empty',slF.cat+' 데이터는 포스 연동 후 표시됩니다.');c0.colSpan=8;r0.appendChild(c0);tb.appendChild(r0);return;}
+  var list=rows.filter(function(r){return slF.g==='all'||r.g===slF.g;});
+  var ord={none:0,bad:1,warn:2,stop:3};
+  list.sort(function(a,b){return ord[a.g]-ord[b.g]||(b.cov-a.cov||0)||b.st-a.st;});
+  if(!list.length){var r1=el('tr'),c1=el('td','empty','해당하는 품목이 없습니다.');c1.colSpan=8;r1.appendChild(c1);tb.appendChild(r1);return;}
+  head(tb,[['품목'],['분류'],['재고',1],['3개월 판매',1],['재고 일수',1],['등급'],[slF.view==='me'?'다른 매장 재고':'가장 많이 쌓인 매장'],['']]);
+  list.forEach(function(r){
+    var tr=el('tr','sr');var c=cell(tr,r.it[1]);c.className='nm3';
+    cell(tr,catOf(r.it));cell(tr,r.st,1);num(tr,r.sold);
+    cell(tr,r.cov===Infinity?'–':Math.round(r.cov)+'일',1);
+    var gt=el('td');gt.appendChild(el('span','gtag g-'+r.g,GN[r.g]));tr.appendChild(gt);
+    if(slF.view==='me')cell(tr,r.other?r.other+'개':'–');else cell(tr,r.worst>=0?S[r.worst]+' '+r.wst+'개':'–');
+    var ac=el('td');var bn=el('button','lnk2','불용 등록');
+    bn.addEventListener('click',function(e){e.stopPropagation();document.querySelector('.tab[data-tab=surplus]').click();spF.q=r.it[1];spF.mine=false;$('spQ').value=r.it[1];renderSurplus();});
+    ac.appendChild(bn);tr.appendChild(ac);
+    tr.addEventListener('click',function(){cur=r.it[0];filt.q='';$('q').value='';document.querySelector('.tab[data-tab=pick]').click();});
+    tb.appendChild(tr);
+  });
+}
+
+function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderSlow();renderLive();renderResult();renderCart();}
 
 // ---------- 이벤트 ----------
 $('chg').addEventListener('click',openGate);
@@ -675,7 +751,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(t){
   t.addEventListener('click',function(){
     Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.toggle('on',x===t);});
     tab=t.getAttribute('data-tab');
-    ['pick','inbox','surplus','live','result'].forEach(function(k){$(k).hidden=k!==tab;});
+    ['pick','inbox','surplus','slow','live','result'].forEach(function(k){$(k).hidden=k!==tab;});
     renderAll();
   });
 });
