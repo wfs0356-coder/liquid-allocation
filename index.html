@@ -102,6 +102,16 @@ tr.pend td{background:#fffaf0}
 .sbtn:hover{border-color:var(--ink)}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
+.cnt2{display:inline-block;margin-left:8px;min-width:22px;padding:0 7px;border-radius:9px;background:#f1f2f4;color:#555;font-size:12px;line-height:20px;text-align:center;vertical-align:2px}
+.cnt2.g{background:#dcfce7;color:#15803d}
+.okp tr.okr td{background:#f3fbf6}
+.okbadge{display:inline-block;background:#16a34a;color:#fff;font-weight:900;border-radius:8px;padding:3px 10px;font-size:13px}
+.lnk2{border:0;background:none;color:#2563eb;cursor:pointer;font-size:12px;text-decoration:underline;padding:2px 4px}
+.nobox{font-size:12.5px;color:var(--sub);padding:4px 6px}
+.nobox summary{cursor:pointer;font-weight:700;color:#888}
+.nobox .nr{padding:6px 0;border-bottom:1px solid #eee}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:11px 18px;border-radius:12px;font-weight:800;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#toast.ok{background:#16a34a}#toast.no{background:#e11d48}
 .card .from{display:inline-block;align-self:flex-start;font-size:11.5px;font-weight:800;color:#fff;border-radius:6px;padding:2px 7px}
 .card.spc{border-left-width:6px}
 .chip i.sd{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
@@ -150,7 +160,9 @@ tr.pend td{background:#fffaf0}
     </div>
   </section>
   <section id="inbox" hidden>
-    <div class="panel"><div class="ph"><h2>받은 요청</h2><span class="small">보낼 수량을 확인하고 [보내기] 또는 [거절]. 보낸 뒤에도 수정 가능합니다.</span></div><div class="ovx"><table id="inList"></table></div></div>
+    <div class="panel mb"><div class="ph"><h2>답변 대기<span class="cnt2" id="cPend"></span></h2><span class="small">보낼 수량을 확인하고 [보내기] 또는 [거절]을 누르세요.</span></div><div class="ovx"><table id="inList"></table></div></div>
+    <div class="panel mb okp"><div class="ph"><h2>확정한 요청<span class="cnt2 g" id="cOk"></span></h2><span class="small">보낼 물건 목록입니다. 재고 숫자에 이미 반영됐습니다.</span></div><div class="ovx"><table id="inOk"></table></div></div>
+    <div class="nobox" id="inNo"></div>
   </section>
   <section id="surplus" hidden>
     <div class="panel mb">
@@ -173,6 +185,7 @@ tr.pend td{background:#fffaf0}
     <div class="panel"><div class="ph"><h2>확정된 이동</h2><span class="sp"></span><button class="btn g" id="csv">엑셀 파일 받기</button></div><div class="ovx" id="moves"></div></div>
   </section>
 </main>
+<div id="toast" hidden></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="data.js"></script>
@@ -306,36 +319,76 @@ function writeReq(code,from,q){
 
 // ---------- 받은 요청 ----------
 function incoming(){return me<0?[]:docs().filter(function(d){return d.from===S[me];});}
+var okEdit={},noOpen=false,toastT=null;
+function toast(t,c){var e=$('toast');e.textContent=t;e.className=c||'';e.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){e.hidden=true;},2200);}
 function renderInbox(){
-  var arr=incoming(),pend=arr.filter(function(d){return d.status==='pending';}).length;
-  $('inCnt').hidden=!pend;$('inCnt').textContent=pend;$('ypill').hidden=!pend;$('ypill').textContent='받은 요청 '+pend+'건 확인하기';
-  var box=$('inList');
+  var arr=incoming(),pend=arr.filter(function(d){return d.status==='pending';});
+  $('inCnt').hidden=!pend.length;$('inCnt').textContent=pend.length;$('ypill').hidden=!pend.length;$('ypill').textContent='받은 요청 '+pend.length+'건 확인하기';
   if(tab!=='inbox')return;
-  box.textContent='';
-  var emp=function(t){var r=el('tr'),c=el('td','empty',t);c.colSpan=7;r.appendChild(c);box.appendChild(r);};
-  if(me<0){emp('매장을 먼저 선택해 주세요');return;}
-  if(!arr.length){emp('아직 받은 요청이 없습니다.');return;}
-  arr.sort(function(a,b){return (a.status==='pending'?0:1)-(b.status==='pending'?0:1)||b.at-a.at;});
-  var reqSum={};arr.forEach(function(d){reqSum[d.item]=(reqSum[d.item]||0)+d.qty;});
-  head(box,[['요청 매장'],['액상'],['요청',1],['우리 재고',1],['보낼 수량',1],[''],['상태']]);
-  arr.forEach(function(d){
-    var it=byCode[d.item],stock=it?effStock(it)[me]:0,si=stInfo(d),cap=Math.max(0,stock+(d.status==='ok'?(d.send||0):0));
+  var box=$('inList'),okb=$('inOk'),nob=$('inNo');box.textContent='';okb.textContent='';nob.textContent='';
+  var emp=function(t,tb,n){var r=el('tr'),c=el('td','empty',t);c.colSpan=n;r.appendChild(c);tb.appendChild(r);};
+  if(me<0){emp('매장을 먼저 선택해 주세요',box,7);return;}
+  var oks=arr.filter(function(d){return d.status==='ok';}).sort(function(a,b){return (b.rat||0)-(a.rat||0);});
+  var nos=arr.filter(function(d){return d.status==='no';}).sort(function(a,b){return (b.rat||0)-(a.rat||0);});
+  $('cPend').textContent=pend.length+'건';$('cOk').textContent=oks.length+'건';
+  var reqSum={};pend.forEach(function(d){reqSum[d.item]=(reqSum[d.item]||0)+d.qty;});
+  var controls=function(d,tr,cap,stock,isEdit){
     var id=d._id;
-    var tr=el('tr',d.status==='pending'?'pend':'');
-    var c1=cell(tr,d.to);c1.style.fontWeight='700';c1.appendChild(el('div','small',fmtT(d.at)+(isSp(d)?' · 불용 가져가기':'')));
-    var c2=cell(tr,nameOf(d.item));c2.style.whiteSpace='normal';
-    if(reqSum[d.item]>stock)c2.appendChild(el('div','warn','요청 합계 '+reqSum[d.item]+'개, 재고 '+stock+'개'));
-    cell(tr,d.qty,1).style.fontWeight='800';dtag(num(tr,stock),it?dlt(d.item,me):0);
     var def=inDraft.hasOwnProperty(id)?inDraft[id]:(d.status==='ok'?d.send:Math.min(d.qty,cap));
     var qc=el('td','n');var inp=el('input','qin');inp.type='number';inp.min=0;inp.max=cap;inp.value=def;inp.inputMode='numeric';
     inp.addEventListener('input',function(){inDraft[id]=parseInt(inp.value,10)||0;});qc.appendChild(inp);tr.appendChild(qc);
-    var ac=el('td');var ok=el('button','btn','보내기');var no=el('button','btn r','거절');no.style.marginLeft='4px';
-    ok.addEventListener('click',function(){var v=Math.max(0,Math.min(cap,parseInt(inp.value,10)||0));delete inDraft[id];respond(id,v,d);});
-    no.addEventListener('click',function(){delete inDraft[id];respond(id,0,d);});
-    ac.appendChild(ok);ac.appendChild(no);tr.appendChild(ac);
-    var sc=el('td');sc.appendChild(el('span',si.c,si.t));if(d.status!=='pending'&&d.rat)sc.appendChild(el('div','small',fmtT(d.rat)));tr.appendChild(sc);
-    box.appendChild(tr);
-  });
+    var ac=el('td');var ok=el('button','btn',isEdit?'저장':'보내기');var no=el('button','btn r','거절');no.style.marginLeft='4px';
+    ok.addEventListener('click',function(){var v=Math.max(0,Math.min(cap,parseInt(inp.value,10)||0));delete inDraft[id];delete okEdit[id];respond(id,v,d);});
+    no.addEventListener('click',function(){delete inDraft[id];delete okEdit[id];respond(id,0,d);});
+    ac.appendChild(ok);ac.appendChild(no);
+    if(isEdit){var cx=el('button','lnk2','닫기');cx.addEventListener('click',function(){delete okEdit[id];delete inDraft[id];renderInbox();});ac.appendChild(cx);}
+    tr.appendChild(ac);
+  };
+  // 답변 대기
+  if(!pend.length)emp('답변할 요청이 없습니다.',box,6);
+  else{
+    head(box,[['요청 매장'],['액상'],['요청',1],['우리 재고',1],['보낼 수량',1],['']]);
+    pend.sort(function(a,b){return b.at-a.at;}).forEach(function(d){
+      var it=byCode[d.item],stock=it?effStock(it)[me]:0,cap=Math.max(0,stock);
+      var tr=el('tr','pend');
+      var c1=cell(tr,d.to);c1.style.fontWeight='700';c1.appendChild(el('div','small',fmtT(d.at)+(isSp(d)?' · 불용 가져가기':'')));
+      var c2=cell(tr,nameOf(d.item));c2.style.whiteSpace='normal';
+      if(reqSum[d.item]>stock)c2.appendChild(el('div','warn','대기 요청 합계 '+reqSum[d.item]+'개, 재고 '+stock+'개'));
+      cell(tr,d.qty,1).style.fontWeight='800';dtag(num(tr,stock),it?dlt(d.item,me):0);
+      controls(d,tr,cap,stock,false);
+      box.appendChild(tr);
+    });
+  }
+  // 확정
+  if(!oks.length)emp('아직 확정한 요청이 없습니다.',okb,6);
+  else{
+    head(okb,[['받는 매장'],['액상'],['요청',1],['보낼 수량',1],['우리 재고',1],['']]);
+    oks.forEach(function(d){
+      var it=byCode[d.item],stock=it?effStock(it)[me]:0,cap=Math.max(0,stock+(d.send||0));
+      var tr=el('tr','okr');
+      var c1=cell(tr,d.to);c1.style.fontWeight='700';c1.appendChild(el('div','small','확정 '+fmtT(d.rat)+(isSp(d)?' · 불용 가져가기':'')));
+      var c2=cell(tr,nameOf(d.item));c2.style.whiteSpace='normal';
+      cell(tr,d.qty,1);
+      if(okEdit[d._id]){dtag(num(tr,stock),it?dlt(d.item,me):0);controls(d,tr,cap,stock,true);}
+      else{
+        var bc=el('td','n');bc.appendChild(el('span','okbadge','확정 '+d.send+'개'));tr.appendChild(bc);
+        dtag(num(tr,stock),it?dlt(d.item,me):0);
+        var ac=el('td');var ed=el('button','lnk2','수량 변경');ed.addEventListener('click',function(){okEdit[d._id]=1;renderInbox();});ac.appendChild(ed);tr.appendChild(ac);
+      }
+      okb.appendChild(tr);
+    });
+  }
+  // 거절
+  if(nos.length){
+    var dt=el('details');if(noOpen)dt.open=true;dt.addEventListener('toggle',function(){noOpen=dt.open;});
+    dt.appendChild(el('summary','','거절한 요청 '+nos.length+'건'));
+    nos.forEach(function(d){
+      var r=el('div','nr');r.appendChild(document.createTextNode(d.to+' · '+nameOf(d.item)+' '+d.qty+'개 · 거절 '+fmtT(d.rat)+(isSp(d)?' · 불용':'')+' '));
+      if(!isSp(d)){var rv=el('button','lnk2','되돌리기');rv.addEventListener('click',function(){col.doc(d._id).update({status:'pending',send:0,rat:Date.now()}).then(function(){toast('대기 목록으로 되돌렸습니다');});});r.appendChild(rv);}
+      dt.appendChild(r);
+    });
+    nob.appendChild(dt);
+  }
 }
 function respond(id,v,d){
   if(!col)return;
@@ -347,10 +400,10 @@ function respond(id,v,d){
       var nv=Math.max(0,Math.min(v,qty-(taken-old)));
       if(sp)tx.update(sref,{taken:Math.max(0,taken-old+nv)});
       tx.update(tref,{status:nv>0?'ok':'no',send:nv,rat:Date.now()});
-    });}).catch(function(){alert('저장하지 못했습니다. 잠시 후 다시 눌러 주세요.');});
+    });}).then(function(){toast(v>0?'확정했습니다 · '+v+'개 보냄':'거절했습니다',v>0?'ok':'no');}).catch(function(){alert('저장하지 못했습니다. 잠시 후 다시 눌러 주세요.');});
     return;
   }
-  col.doc(id).update({status:v>0?'ok':'no',send:v,rat:Date.now()}).catch(function(){setStatus(false,'저장 실패 — 새로고침해 주세요');});
+  col.doc(id).update({status:v>0?'ok':'no',send:v,rat:Date.now()}).then(function(){toast(v>0?'확정했습니다 · '+v+'개 보냄':'거절했습니다',v>0?'ok':'no');}).catch(function(){setStatus(false,'저장 실패 — 새로고침해 주세요');});
 }
 
 // ---------- 실시간 현황 ----------
