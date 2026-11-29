@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>액상 배분 선택</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 :root{--ink:#111;--sub:#8a8a8a;--line:#e9e9ec;--bg:#f2f3f5;--y:#ffd400;--ok:#16a34a;--wait:#f59e0b;--no:#e11d48;--blue:#2563eb}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:14px;line-height:1.35;letter-spacing:-.2px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Pretendard Variable","Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif;font-size:14px;line-height:1.35;letter-spacing:-.2px}
 button,input{font:inherit;letter-spacing:inherit}
 header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line)}
 .hb{display:flex;align-items:center;gap:14px;padding:10px 18px;flex-wrap:wrap}
@@ -162,6 +163,42 @@ tr.pend td{background:#fffaf0}
 @media (max-width:1000px){.lay{grid-template-columns:1fr}.side{position:fixed;inset:auto 0 0 0;top:auto;max-height:82vh;border-radius:18px 18px 0 0;z-index:15;box-shadow:0 -6px 24px rgba(0,0,0,.18)}.side.hide{display:none}.mclose{display:inline-block}.seg{margin:0;order:9;width:100%;overflow-x:auto}}
 @media (max-width:560px){.grid{grid-template-columns:repeat(2,1fr)}main{padding:10px}.hb{padding:8px 10px;gap:8px}.tab{padding:8px 11px}}
 .dtag{display:inline-block;margin-left:5px;font-size:10.5px;font-weight:800;color:#1f4fd8;background:#e8eefc;border-radius:5px;padding:0 4px}
+
+/* ---- 가독성 개선 (구조는 그대로, 글자 굵기·크기·여백만 조정) ---- */
+body{font-size:15px;font-weight:500;color:#1a1a1a;line-height:1.45}
+header{border-bottom:0;box-shadow:0 1px 0 #e6e7ea}
+.logo{font-size:19px}
+.storebtn b{font-size:17px;font-weight:900}
+.tab{font-size:15px;font-weight:800;color:#444;padding:10px 18px}
+.tab.on{color:#000;font-weight:900}
+main{padding:16px 18px 70px}
+.panel{border-radius:20px;padding:20px;box-shadow:none}
+.mb{margin-bottom:16px}
+.ph h2{font-size:18px;font-weight:900}
+.small,.note,.hint,.oth,.sh{font-size:12.5px;font-weight:600;color:#7a7a7a}
+th{font-size:13px;font-weight:800;color:#555;padding:10px 8px;border-bottom:1.5px solid #e4e5e8}
+td{font-size:15px;padding:14px 8px;border-bottom:1px solid #eeeff1}
+td.n{font-weight:800}
+.chip{font-size:14.5px;font-weight:800;padding:10px 18px}
+.btn{font-size:14px;font-weight:900;padding:10px 16px;border-radius:12px}
+.btn.g{background:#f1f2f4;color:#111}
+.blk{font-weight:900}
+.srch input{font-size:15px;font-weight:600;padding:14px 16px}
+.card{border-radius:16px;padding:14px 14px 12px}
+.card .nm{font-size:15.5px;font-weight:900}
+.card .lb,.card .sb{font-size:12px;font-weight:700}
+.big{font-size:21px}
+.badge{font-size:12px;padding:3px 9px}
+.kpi span{font-size:12px;font-weight:800}.kpi b{font-size:20px}
+.st-name{font-size:23px}
+.s-wait,.s-ok,.s-chg,.s-no{display:inline-block;border-radius:7px;padding:3px 9px;font-size:13px;font-weight:900}
+.s-wait{background:#fef3c7;color:#b45309}.s-ok{background:#dcfce7;color:#15803d}.s-chg{background:#e0ecff;color:#1d4ed8}.s-no{background:#ffe4e9;color:#be123c}
+.tm{color:#555;font-weight:600}
+.gtag{font-size:13px;padding:3px 9px}
+.kc span{font-size:13px}.kc b{font-size:24px}
+.rk .nm{font-size:17px;font-weight:900}.rk .its{font-size:14px;font-weight:600}
+.reg td:first-child{font-weight:800}
+.sbtn{font-weight:900}
 </style>
 </head>
 <body>
@@ -204,7 +241,7 @@ tr.pend td{background:#fffaf0}
   </section>
   <section id="surplus" hidden>
     <div class="panel mb">
-      <div class="ph"><h2>다른 매장 불용 재고</h2><span class="small">원하는 수량을 넣고 [가져가기]를 누르면 바로 확정되어 이동 지시서에 들어갑니다.</span></div>
+      <div class="ph"><h2>다른 매장 불용 재고</h2><span class="small">원하는 수량을 넣고 [가져가기]를 누르면 바로 확정되어 전체 현황의 [확정만] 목록에 들어갑니다.</span></div>
       <div class="chips" id="spChips"></div>
       <div class="grid" id="spList"></div>
     </div>
