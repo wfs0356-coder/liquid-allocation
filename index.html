@@ -113,6 +113,7 @@ tr.pend td{background:#fffaf0}
 .taken{font-size:11.5px;color:var(--sub)}
 @media (max-width:1000px){.lay{grid-template-columns:1fr}.side{position:fixed;inset:auto 0 0 0;top:auto;max-height:82vh;border-radius:18px 18px 0 0;z-index:15;box-shadow:0 -6px 24px rgba(0,0,0,.18)}.side.hide{display:none}.mclose{display:inline-block}.seg{margin:0;order:9;width:100%;overflow-x:auto}}
 @media (max-width:560px){.grid{grid-template-columns:repeat(2,1fr)}main{padding:10px}.hb{padding:8px 10px;gap:8px}.tab{padding:8px 11px}}
+.dtag{display:inline-block;margin-left:5px;font-size:10.5px;font-weight:800;color:#1f4fd8;background:#e8eefc;border-radius:5px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -207,7 +208,7 @@ function nameOf(code){return byCode[code]?byCode[code][1]:code;}
 function showMe(){$('me').textContent=me>=0?S[me]:'매장 선택';}
 function openGate(){var g=$('gbtns');g.textContent='';S.forEach(function(s,i){var b=el('button','sbtn',s);b.addEventListener('click',function(){me=i;edits={};inDraft={};cur=null;spEdits={};try{localStorage.setItem('alloc_store',String(me));}catch(e){}$('gate').hidden=true;showMe();renderAll();});g.appendChild(b);});$('gate').hidden=false;}
 function setStatus(on,t){$('dot').className='dot '+(on?'on':'off');$('status').textContent=t;}
-$('asof').textContent='큰 숫자 = 다른 매장에 있는 재고 · 포스 '+D.asOf+' 기준, 판매는 최근 3개월. 카드를 누르면 매장별로 골라 요청할 수 있습니다.';
+$('asof').textContent='재고 = 포스 '+D.asOf+' 재고 ± 확정된 이동(실시간, 파란 숫자). 큰 숫자 = 다른 매장 재고, 판매는 최근 3개월. 카드를 누르면 매장별로 골라 요청할 수 있습니다.';
 
 // ---------- 액상 요청 ----------
 function num(tr,v){var td=cell(tr,v>0?v:(v<0?v:'–'),1);if(!v)td.className='n z';return td;}
@@ -222,7 +223,7 @@ function renderPick(){
   Array.prototype.forEach.call(document.querySelectorAll('#pick .chip'),function(c){c.classList.toggle('on',c.getAttribute('data-f')===filt.f);});
   var q=filt.q.trim().toLowerCase(),shown=0;
   items.forEach(function(it){
-    var code=it[0],stock=it[3],sales=it[4];
+    var code=it[0],stock=effStock(it),sales=it[4];
     var others=0,sumSales=0,mine=0;
     for(var s=0;s<N;s++){sumSales+=sales[s];if(s!==me){others+=Math.max(0,stock[s]);mine+=myQty(code,s);}}
     if(others<=0&&mine<=0)return;
@@ -257,7 +258,7 @@ function renderSide(){
   var it=cur&&byCode[cur];
   if(!it||me<0){sd.classList.add('hide');if(window.innerWidth>1000){sd.classList.remove('hide');sd.appendChild(el('div','empty','왼쪽에서 액상 카드를 누르면\n매장별 재고와 요청 칸이 여기에 나옵니다.'));}return;}
   sd.classList.remove('hide');
-  var code=it[0],stock=it[3],sales=it[4];
+  var code=it[0],stock=effStock(it),sales=it[4];
   var hdr=el('div','ph');hdr.appendChild(el('div','sh',it[2]?'판매중지 품목':'매장별 재고에서 가져오기'));hdr.appendChild(el('span','sp'));
   var x=el('button','btn g','닫기');x.addEventListener('click',function(){cur=null;renderPick();});hdr.appendChild(x);sd.appendChild(hdr);
   sd.appendChild(el('div','st-name',it[1]));
@@ -268,10 +269,10 @@ function renderSide(){
   order.sort(function(x,y){return (y===me)-(x===me)||stock[y]-stock[x]||sales[y]-sales[x];});
   var top=-1,mx=0;for(var i=0;i<N;i++)if(sales[i]>mx){mx=sales[i];top=i;}
   order.forEach(function(s){
-    var mxq=Math.max(0,stock[s]),cq=s===me?0:myQty(code,s);
+    var mxq=Math.max(0,stock[s]+(s===me?0:okSend(me,code,s))),cq=s===me?0:myQty(code,s);
     var r=el('tr',s===me?'mine':(mxq<=0&&cq<=0?'none':''));
     var c0=cell(r,S[s]+(s===me?' (우리)':''));if(s===top)c0.appendChild(el('span','tag','판매1위'));
-    var sc1=num(r,stock[s]);if(stock[s]>0)sc1.style.fontWeight='900';num(r,sales[s]);
+    var sc1=num(r,stock[s]);if(stock[s]>0)sc1.style.fontWeight='900';dtag(sc1,dlt(code,s));num(r,sales[s]);
     var qc=el('td','n');
     if(s!==me&&(mxq>0||cq>0)){
       var st=el('span','stp');var mi=el('button','','−');mi.disabled=cq<=0;
@@ -317,18 +318,18 @@ function renderInbox(){
   var reqSum={};arr.forEach(function(d){reqSum[d.item]=(reqSum[d.item]||0)+d.qty;});
   head(box,[['요청 매장'],['액상'],['요청',1],['우리 재고',1],['보낼 수량',1],[''],['상태']]);
   arr.forEach(function(d){
-    var it=byCode[d.item],stock=it?it[3][me]:0,si=stInfo(d);
+    var it=byCode[d.item],stock=it?effStock(it)[me]:0,si=stInfo(d),cap=Math.max(0,stock+(d.status==='ok'?(d.send||0):0));
     var id=d._id;
     var tr=el('tr',d.status==='pending'?'pend':'');
     var c1=cell(tr,d.to);c1.style.fontWeight='700';c1.appendChild(el('div','small',fmtT(d.at)+(isSp(d)?' · 불용 가져가기':'')));
     var c2=cell(tr,nameOf(d.item));c2.style.whiteSpace='normal';
     if(reqSum[d.item]>stock)c2.appendChild(el('div','warn','요청 합계 '+reqSum[d.item]+'개, 재고 '+stock+'개'));
-    cell(tr,d.qty,1).style.fontWeight='800';num(tr,stock);
-    var def=inDraft.hasOwnProperty(id)?inDraft[id]:(d.status==='ok'?d.send:Math.min(d.qty,Math.max(0,stock)));
-    var qc=el('td','n');var inp=el('input','qin');inp.type='number';inp.min=0;inp.max=Math.max(0,stock);inp.value=def;inp.inputMode='numeric';
+    cell(tr,d.qty,1).style.fontWeight='800';dtag(num(tr,stock),it?dlt(d.item,me):0);
+    var def=inDraft.hasOwnProperty(id)?inDraft[id]:(d.status==='ok'?d.send:Math.min(d.qty,cap));
+    var qc=el('td','n');var inp=el('input','qin');inp.type='number';inp.min=0;inp.max=cap;inp.value=def;inp.inputMode='numeric';
     inp.addEventListener('input',function(){inDraft[id]=parseInt(inp.value,10)||0;});qc.appendChild(inp);tr.appendChild(qc);
     var ac=el('td');var ok=el('button','btn','보내기');var no=el('button','btn r','거절');no.style.marginLeft='4px';
-    ok.addEventListener('click',function(){var v=Math.max(0,Math.min(Math.max(0,stock),parseInt(inp.value,10)||0));delete inDraft[id];respond(id,v,d);});
+    ok.addEventListener('click',function(){var v=Math.max(0,Math.min(cap,parseInt(inp.value,10)||0));delete inDraft[id];respond(id,v,d);});
     no.addEventListener('click',function(){delete inDraft[id];respond(id,0,d);});
     ac.appendChild(ok);ac.appendChild(no);tr.appendChild(ac);
     var sc=el('td');sc.appendChild(el('span',si.c,si.t));if(d.status!=='pending'&&d.rat)sc.appendChild(el('div','small',fmtT(d.rat)));tr.appendChild(sc);
@@ -438,14 +439,14 @@ function renderSurplus(){
   head(tb,[['액상'],['우리 재고',1],['3개월 판매',1],['불용 수량',1],['가져간 매장']]);
   var q=spF.q.trim().toLowerCase(),shown=0;
   items.forEach(function(it){
-    var code=it[0],stock=Math.max(0,it[3][me]),cur=spQty(me,code),spd=SP[spId(me,code)],tk=spd?(spd.taken||0):0;
-    if(stock<=0&&cur<=0)return;
+    var code=it[0],es=effStock(it)[me],cur=spQty(me,code),spd=SP[spId(me,code)],tk=spd?(spd.taken||0):0,stock=Math.max(0,es+tk);
+    if(es<=0&&cur<=0)return;
     if(spF.mine&&cur<=0)return;
     if(q&&it[1].toLowerCase().indexOf(q)<0)return;
     if(++shown>200)return;
     var tr=el('tr',cur>0?'mine':'');
     var nc=cell(tr,it[1]);if(it[2])nc.appendChild(el('span','stop',' 판매중지'));
-    num(tr,stock);num(tr,it[4][me]);
+    dtag(num(tr,es),dlt(code,me));num(tr,it[4][me]);
     var qc=el('td','n');var st=el('span','stp');var mi=el('button','','−');mi.disabled=cur<=tk;
     var inp=el('input');inp.type='number';inp.min=tk;inp.max=stock;inp.value=cur;inp.inputMode='numeric';
     var pl=el('button','','+');pl.disabled=cur>=stock;
@@ -488,7 +489,13 @@ function takeSurplus(code,from,n,done){
 $('spQ').addEventListener('input',function(){spF.q=$('spQ').value;renderSurplus();});
 $('spMine').addEventListener('click',function(){spF.mine=!spF.mine;renderSurplus();});
 
-function renderAll(){renderPick();renderInbox();renderSurplus();renderLive();renderResult();}
+var DL={};
+function calcDL(){DL={};docs().forEach(function(d){if(d.status!=='ok'||!(d.send>0))return;var a=sIdx(d.from),b=sIdx(d.to);if(a<0||b<0)return;var x=DL[d.item]||(DL[d.item]=S.map(function(){return 0;}));x[a]-=d.send;x[b]+=d.send;});}
+function effStock(it){var x=DL[it[0]];return x?it[3].map(function(v,i){return v+x[i];}):it[3];}
+function dlt(code,s){var x=DL[code];return x?x[s]:0;}
+function okSend(to,code,from){var d=T[tid(to,code,from)];return d&&d.status==='ok'?(d.send||0):0;}
+function dtag(td,v){if(!v)return;var t=el('span','dtag',(v>0?'+':'')+v);t.title='확정된 이동 반영';td.appendChild(t);}
+function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderLive();renderResult();}
 
 // ---------- 이벤트 ----------
 $('chg').addEventListener('click',openGate);
