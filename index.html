@@ -168,7 +168,6 @@ tr.pend td{background:#fffaf0}
     <div class="tab" data-tab="surplus">불용 재고</div>
     <div class="tab" data-tab="slow">판매 부진</div>
     <div class="tab" data-tab="live">전체 현황</div>
-    <div class="tab" data-tab="result">이동 지시서</div>
   </div>
 </div></header>
 <main>
@@ -217,11 +216,7 @@ tr.pend td{background:#fffaf0}
   </section>
   <section id="live" hidden>
     <div class="panel mb"><div class="ph"><h2>매장별 현황</h2></div><div class="ovx" id="liveStore"></div></div>
-    <div class="panel"><div class="ph"><h2>전체 요청 목록</h2><span class="small">최근순</span></div><div class="ovx" id="liveList"></div></div>
-  </section>
-  <section id="result" hidden>
-    <div class="panel mb"><div class="ph"><h2>매장별 합계</h2><span class="small">보내는 매장이 [보내기]를 누른 건만 포함</span></div><div class="ovx" id="byStore"></div></div>
-    <div class="panel"><div class="ph"><h2>확정된 이동</h2><span class="sp"></span><button class="btn g" id="csv">엑셀 파일 받기</button></div><div class="ovx" id="moves"></div></div>
+    <div class="panel"><div class="ph"><h2 id="lvTitle">전체 요청 목록</h2><span class="small" id="lvSub">최근순</span><span class="sp"></span><div class="chips" id="lvChips"><button class="chip on" data-v="all">전체</button><button class="chip" data-v="ok">확정만</button></div><button class="btn g" id="csv">엑셀 파일 받기</button></div><div class="ovx" id="liveList"></div></div>
   </section>
 </main>
 <div id="cartbar" hidden><span id="cartTxt"></span><button class="cb1" id="cartOpen">장바구니 보기</button><button class="cb2" id="cartGo">요청하기</button></div>
@@ -529,7 +524,18 @@ function renderLive(){
   var tb=el('table');head(tb,[['매장'],['요청한 수량',1],['확정 받음',1],['답변 대기',1],['확정 보냄',1],['마지막 활동']]);
   S.forEach(function(s,i){var p=per[i],tr=el('tr',i===me?'mine':'');cell(tr,s+(i===me?' (우리)':''));cell(tr,p.req,1);cell(tr,p.got,1);cell(tr,p.inP?p.inP+'건':'–',1);cell(tr,p.sent,1);var td=cell(tr,p.t?fmtT(p.t):'아직 없음');td.className='tm';tb.appendChild(tr);});
   ls.appendChild(tb);
+  var moves=rows.filter(function(d){return d.status==='ok'&&d.send>0;}).map(function(d){return {from:d.from,to:d.to,code:d.item,name:nameOf(d.item)+(isSp(d)?' (불용)':''),qty:d.send,req:d.qty};});
+  moves.sort(function(a,b){return a.from<b.from?-1:a.from>b.from?1:a.to<b.to?-1:a.to>b.to?1:a.name<b.name?-1:1;});
+  lastMoves=moves;
   var ll=$('liveList');ll.textContent='';
+  $('lvTitle').textContent=lvView==='ok'?'확정된 이동':'전체 요청 목록';
+  $('lvSub').textContent=lvView==='ok'?'보내는 매장 순 · [보내기] 누른 건만':'최근순';
+  if(lvView==='ok'){
+    if(!moves.length){ll.appendChild(el('div','empty','아직 확정된 이동이 없습니다.'));return;}
+    var t3=el('table');head(t3,[['보내는 매장'],['받는 매장'],['액상'],['보낼 수량',1],['요청',1]]);
+    moves.forEach(function(m){var tr=el('tr',(m.to===S[me]||m.from===S[me])?'mine':'');cell(tr,m.from);cell(tr,m.to);cell(tr,m.name);cell(tr,m.qty,1);cell(tr,m.req,1);t3.appendChild(tr);});
+    ll.appendChild(t3);return;
+  }
   if(!rows.length){ll.appendChild(el('div','empty','아직 요청이 없습니다.'));return;}
   var t2=el('table');head(t2,[['시각'],['받는 매장'],['보내는 매장'],['액상'],['요청',1],['상태']]);
   rows.forEach(function(d){var tr=el('tr',(d.to===S[me]||d.from===S[me])?'mine':'');var td=cell(tr,fmtT(Math.max(d.at,d.rat||0)));td.className='tm';
@@ -537,24 +543,8 @@ function renderLive(){
   ll.appendChild(t2);
 }
 
-// ---------- 이동 지시서 ----------
-var lastMoves=[];
-function renderResult(){
-  if(tab!=='result')return;
-  var moves=docs().filter(function(d){return d.status==='ok'&&d.send>0;}).map(function(d){return {from:d.from,to:d.to,code:d.item,name:nameOf(d.item)+(isSp(d)?' (불용)':''),qty:d.send,req:d.qty};});
-  moves.sort(function(a,b){return a.from<b.from?-1:a.from>b.from?1:a.to<b.to?-1:a.to>b.to?1:a.name<b.name?-1:1;});
-  lastMoves=moves;
-  var per=S.map(function(){return {recv:0,send:0,wait:0,no:0};});
-  docs().forEach(function(d){var a=sIdx(d.to),b=sIdx(d.from);if(a<0||b<0)return;if(d.status==='ok'){per[a].recv+=d.send;per[b].send+=d.send;}else if(d.status==='no')per[a].no+=d.qty;else per[a].wait+=d.qty;});
-  var bs=$('byStore');bs.textContent='';var tb=el('table');head(tb,[['매장'],['받을 수량',1],['보낼 수량',1],['답변 대기',1],['거절됨',1]]);
-  S.forEach(function(s,i){var p=per[i],tr=el('tr',i===me?'mine':'');cell(tr,s);cell(tr,p.recv,1);cell(tr,p.send,1);cell(tr,p.wait,1);cell(tr,p.no,1);tb.appendChild(tr);});
-  bs.appendChild(tb);
-  var mv=$('moves');mv.textContent='';
-  if(!moves.length){mv.appendChild(el('div','empty','아직 확정된 이동이 없습니다.'));return;}
-  var t2=el('table');head(t2,[['보내는 매장'],['받는 매장'],['액상'],['보낼 수량',1],['요청',1]]);
-  moves.forEach(function(m){var tr=el('tr');cell(tr,m.from);cell(tr,m.to);cell(tr,m.name);cell(tr,m.qty,1);cell(tr,m.req,1);t2.appendChild(tr);});
-  mv.appendChild(t2);
-}
+var lastMoves=[],lvView='all';
+Array.prototype.forEach.call(document.querySelectorAll('#lvChips .chip'),function(b){b.addEventListener('click',function(){lvView=b.getAttribute('data-v');Array.prototype.forEach.call(document.querySelectorAll('#lvChips .chip'),function(x){x.classList.toggle('on',x===b);});renderLive();});});
 function csvEsc(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
 $('csv').addEventListener('click',function(){
   var rows=[['보내는 매장','받는 매장','품목코드','액상','보낼 수량','요청 수량']].concat(lastMoves.map(function(m){return [m.from,m.to,m.code,m.name,m.qty,m.req];}));
@@ -751,7 +741,7 @@ function renderSlow(){
   });
 }
 
-function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderSlow();renderLive();renderResult();renderCart();}
+function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderSlow();renderLive();renderCart();}
 
 // ---------- 이벤트 ----------
 $('chg').addEventListener('click',openGate);
@@ -771,7 +761,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(t){
   t.addEventListener('click',function(){
     Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.toggle('on',x===t);});
     tab=t.getAttribute('data-tab');
-    ['pick','inbox','surplus','slow','live','result'].forEach(function(k){$(k).hidden=k!==tab;});
+    ['pick','inbox','surplus','slow','live'].forEach(function(k){$(k).hidden=k!==tab;});
     renderAll();
   });
 });
