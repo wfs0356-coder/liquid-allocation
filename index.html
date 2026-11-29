@@ -103,7 +103,10 @@ tr.pend td{background:#fffaf0}
 .mclose{display:none}
 .cbtn{margin-top:8px;width:100%}
 #cartbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;border-radius:16px;padding:9px 10px 9px 18px;display:flex;gap:10px;align-items:center;z-index:14;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:800;white-space:nowrap}
-#cartbar[hidden],#cartm[hidden]{display:none}
+#cartbar[hidden],#cartm[hidden],#ktm[hidden]{display:none}
+#ktm{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:26;display:flex;align-items:center;justify-content:center}
+#ktm .box{background:#fff;border-radius:18px;max-width:560px;width:calc(100% - 24px);max-height:86vh;overflow:auto;padding:18px}
+#ktText{width:100%;min-height:260px;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:inherit;font-size:14px;line-height:1.5;background:#fafafa;resize:vertical}
 #cartbar button{border:0;border-radius:10px;padding:9px 14px;font-weight:900;cursor:pointer}
 #cartbar .cb1{background:#333;color:#fff}#cartbar .cb2{background:var(--y);color:#111}
 #cartm{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:25;display:flex;align-items:center;justify-content:center}
@@ -198,6 +201,7 @@ tr.pend td{background:#fffaf0}
 </main>
 <div id="cartbar" hidden><span id="cartTxt"></span><button class="cb1" id="cartOpen">장바구니 보기</button><button class="cb2" id="cartGo">요청하기</button></div>
 <div id="cartm" hidden><div class="box"><div class="ph"><h2>장바구니</h2><span class="sp"></span><button class="btn g" id="cartClose">닫기</button></div><div class="small" style="margin-bottom:8px">[요청하기]를 눌러야 상대 매장에 요청이 갑니다.</div><div class="ovx"><table id="cartTb"></table></div><div class="cfoot"><span id="cartSum"></span><span class="sp"></span><button class="btn g" id="cartEmpty">비우기</button><button class="btn" id="cartGo2">요청하기</button></div></div></div>
+<div id="ktm" hidden><div class="box"><div class="ph"><h2>요청 완료 · 카톡 공유용 문구</h2><span class="sp"></span><button class="btn g" id="ktClose">닫기</button></div><div class="small" style="margin-bottom:8px">아래 문구를 복사해서 매장 단톡방에 붙여넣으세요.</div><textarea id="ktText" readonly></textarea><div class="cfoot"><span class="sp"></span><button class="btn" id="ktCopy">복사하기</button></div></div></div>
 <div id="toast" hidden></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -358,12 +362,30 @@ function renderCart(){
 function submitCart(){
   var ls=cartLines();if(!ls.length||!db||me<0)return;
   var b=db.batch(),now=Date.now();
-  ls.forEach(function(l){var q=Math.min(l.qty,capOf(l.code,l.from));if(q>0)b.set(col.doc(tid(me,l.code,l.from)),{to:S[me],from:S[l.from],item:l.code,qty:q,at:now,status:'pending',send:0,rat:0});});
+  var sentL=[];ls.forEach(function(l){var q=Math.min(l.qty,capOf(l.code,l.from));if(q>0)sentL.push({code:l.code,from:l.from,qty:q});if(q>0)b.set(col.doc(tid(me,l.code,l.from)),{to:S[me],from:S[l.from],item:l.code,qty:q,at:now,status:'pending',send:0,rat:0});});
   ['cartGo','cartGo2'].forEach(function(i){$(i).disabled=true;});
-  b.commit().then(function(){cart={};saveCart();$('cartm').hidden=true;toast('요청했습니다 · '+ls.length+'건','ok');renderAll();})
+  b.commit().then(function(){cart={};saveCart();$('cartm').hidden=true;toast('요청했습니다 · '+sentL.length+'건','ok');renderAll();showKakao(sentL);})
    .catch(function(){toast('요청하지 못했습니다. 다시 눌러 주세요','no');})
    .then(function(){['cartGo','cartGo2'].forEach(function(i){$(i).disabled=false;});});
 }
+function showKakao(ls){
+  if(!ls.length)return;
+  var d=new Date(),ts=(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  var g={},tot=0;ls.forEach(function(l){(g[l.from]=g[l.from]||[]).push(l);tot+=l.qty;});
+  var t='[액상 요청] '+S[me]+'\n'+ts+'\n';
+  Object.keys(g).sort(function(a,b){return S[a]<S[b]?-1:1;}).forEach(function(f){
+    t+='\n▶ '+S[f]+'\n';g[f].forEach(function(l){t+='- '+nameOf(l.code)+' '+l.qty+'개\n';});
+  });
+  t+='\n총 '+ls.length+'종 '+tot+'개\n사이트 [받은 요청]에서 보내기/거절 눌러주세요.\n'+location.origin+location.pathname;
+  $('ktText').value=t;$('ktm').hidden=false;
+}
+function copyText(t){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(t);
+  return new Promise(function(ok,no){var ta=$('ktText');ta.removeAttribute('readonly');ta.select();var r=false;try{r=document.execCommand('copy');}catch(e){}ta.setAttribute('readonly','');r?ok():no();});
+}
+$('ktCopy').addEventListener('click',function(){copyText($('ktText').value).then(function(){toast('복사했습니다. 카톡에 붙여넣으세요','ok');},function(){$('ktText').select();toast('자동 복사가 안 됩니다. 글자를 길게 눌러 복사해 주세요','no');});});
+$('ktClose').addEventListener('click',function(){$('ktm').hidden=true;});
+$('ktm').addEventListener('click',function(e){if(e.target===$('ktm'))$('ktm').hidden=true;});
 $('cartOpen').addEventListener('click',function(){$('cartm').hidden=false;renderCart();});
 $('cartClose').addEventListener('click',function(){$('cartm').hidden=true;});
 $('cartm').addEventListener('click',function(e){if(e.target===$('cartm'))$('cartm').hidden=true;});
