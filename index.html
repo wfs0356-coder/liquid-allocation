@@ -73,6 +73,8 @@ td.z{color:#cacaca}
 td b{font-weight:900}
 tr.mine td{background:#fffbe6}
 tr.none td{color:#c4c4c4}
+.tag.rec{background:#f97316}
+.covl{font-size:11px;color:#999;font-weight:400}
 .tag{display:inline-block;margin-left:5px;font-size:10.5px;font-weight:800;color:#fff;background:var(--blue);border-radius:5px;padding:1px 5px}
 .stp{display:inline-flex;align-items:center;gap:3px}
 .stp button{width:30px;height:30px;border:0;background:#f1f2f4;border-radius:8px;font-size:17px;font-weight:800;cursor:pointer;line-height:1}
@@ -307,12 +309,14 @@ function renderSide(){
   var k=el('div','kpis');[['우리 재고',stock[me]],['다른 매장 재고',others],['요청함 / 담음',mine+' / '+inC]].forEach(function(a){var d=el('div','kpi');d.appendChild(el('span','',a[0]));d.appendChild(el('b','',String(a[1])));k.appendChild(d);});sd.appendChild(k);
   var tb=el('table');head(tb,[['매장 · 상태'],['재고',1],['3개월 판매',1],['요청',1]]);
   var order=[];for(var s2=0;s2<N;s2++)order.push(s2);
-  order.sort(function(x,y){return (y===me)-(x===me)||stock[y]-stock[x]||sales[y]-sales[x];});
-  var top=-1,mx=0;for(var i=0;i<N;i++)if(sales[i]>mx){mx=sales[i];top=i;}
+  var cov=S.map(function(_,i){var st=Math.max(0,stock[i]);if(st<=0)return -1;var v=sales[i]/D.days[i];return v>0?st/v:Infinity;});
+  order.sort(function(x,y){return (y===me)-(x===me)||(cov[y]-cov[x]||0)||stock[y]-stock[x];});
+  var rec=order.filter(function(i){return i!==me&&cov[i]>=0;}).slice(0,2);
   order.forEach(function(s){
     var mxq=Math.max(0,stock[s]+(s===me?0:okSend(me,code,s))),cq=s===me?0:cQty(code,s),sub=s===me?0:myQty(code,s);
     var r=el('tr',s===me?'mine':(mxq<=0&&cq<=0&&sub<=0?'none':''));
-    var c0=cell(r,S[s]+(s===me?' (우리)':''));if(s===top)c0.appendChild(el('span','tag','판매1위'));
+    var c0=cell(r,S[s]+(s===me?' (우리)':''));var ri=rec.indexOf(s);if(ri>=0)c0.appendChild(el('span','tag rec','추천 '+(ri+1)));
+    if(cov[s]>=0)c0.appendChild(el('div','covl',cov[s]===Infinity?'3개월 판매 없음':'약 '+Math.round(cov[s])+'일치 재고'));
     var sc1=num(r,stock[s]);if(stock[s]>0)sc1.style.fontWeight='900';dtag(sc1,dlt(code,s));num(r,sales[s]);
     var qc=el('td','n');
     if(s!==me&&(mxq>0||cq>0)){
@@ -331,6 +335,7 @@ function renderSide(){
     tb.appendChild(r);
   });
   var w=el('div','ovx');w.appendChild(tb);sd.appendChild(w);
+  sd.appendChild(el('div','hint','추천 = 판매량에 비해 재고가 많이 쌓여 빨리 빼줘야 하는 매장입니다(재고 ÷ 하루 평균 판매가 큰 순, 판매 없음이 가장 우선).'));
   sd.appendChild(el('div','hint','수량을 넣으면 장바구니에 담깁니다. 화면 아래 [요청하기]를 눌러야 상대 매장에 요청이 갑니다.'));
   var cl=el('button','btn r','내 요청 모두 취소');cl.id='clear';cl.style.marginTop='12px';sd.appendChild(cl);bindClear();
 }
