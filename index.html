@@ -82,6 +82,14 @@ tr.none td{color:#c4c4c4}
 .stp input{width:44px;height:30px;text-align:center;border:1.5px solid var(--line);border-radius:8px;font-weight:900}
 .s-wait{color:var(--wait);font-weight:800}.s-ok{color:var(--ok);font-weight:800}.s-chg{color:var(--blue);font-weight:800}.s-no{color:var(--no);font-weight:800}
 .small{font-size:11.5px;color:var(--sub)}
+.rk{display:grid;grid-template-columns:44px 1fr 110px;gap:4px 14px;align-items:center;padding:14px 6px;border-top:1px solid #eee;cursor:pointer}
+.rk:first-child{border-top:0}.rk.mine{background:#fffbea;border-radius:10px}
+.rk .no{font-size:22px;font-weight:900;text-align:center;color:#bbb}.rk.top .no{color:var(--ink)}
+.rk .nm{font-weight:800;font-size:16px}.rk .nm i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:0}
+.rk .sum{text-align:right;font-weight:900;font-size:20px}.rk .sum small{display:block;font-size:11px;font-weight:600;color:var(--sub)}
+.rk .bar{grid-column:2/4;height:8px;background:#f1f2f4;border-radius:99px;overflow:hidden}.rk .bar b{display:block;height:100%;border-radius:99px}
+.rk .its{grid-column:2/4;font-size:13px;color:#444;line-height:1.6}.rk .its span{white-space:nowrap;margin-right:12px}.rk .its em{font-style:normal;font-weight:800}
+.rk .more{grid-column:2/4}.rk .more table{margin-top:4px}
 .oth{font-size:11.5px;color:var(--sub)}
 .hint{font-size:11.5px;color:var(--sub);margin-top:10px}
 .btn{padding:8px 14px;border:0;background:var(--ink);color:#fff;border-radius:10px;cursor:pointer;font-weight:800;font-size:13px}
@@ -167,6 +175,7 @@ tr.pend td{background:#fffaf0}
     <div class="tab" data-tab="inbox">받은 요청<span class="cnt" id="inCnt" hidden></span></div>
     <div class="tab" data-tab="surplus">불용 재고</div>
     <div class="tab" data-tab="slow">판매 부진</div>
+    <div class="tab" data-tab="rank">불용 판매 순위</div>
     <div class="tab" data-tab="live">전체 현황</div>
   </div>
 </div></header>
@@ -212,6 +221,13 @@ tr.pend td{background:#fffaf0}
       <div class="chips" id="slCat"></div>
       <div class="chips" id="slView"></div>
       <div class="ovx"><table id="slTb"></table></div>
+    </div>
+  </section>
+  <section id="rank" hidden>
+    <div class="panel">
+      <div class="ph" style="flex-wrap:wrap"><h2 style="white-space:nowrap">불용 재고 판매 순위</h2><span class="small" id="rkNote"></span></div>
+      <div id="rkCat"></div>
+      <div id="rkList"></div>
     </div>
   </section>
   <section id="live" hidden>
@@ -686,9 +702,72 @@ function dlt(code,s){var x=DL[code];return x?x[s]:0;}
 function okSend(to,code,from){var d=T[tid(to,code,from)];return d&&d.status==='ok'?(d.send||0):0;}
 function dtag(td,v){if(!v)return;var t=el('span','dtag',(v>0?'+':'')+v);t.title='확정된 이동 반영';td.appendChild(t);}
 // ---------- 판매 부진 ----------
+var rkF={cat:'all',open:-1};
 var CATS=['액상','코일','파츠','기기'],TH={'액상':[90,180],'코일':[180,365],'파츠':[180,365],'기기':[180,365]};
 var slF={cat:'액상',view:'all',g:'all'};
 function catOf(it){return it[5]||'액상';}
+
+// ---------- 불용 판매 순위 ----------
+// 대상: 이 사이트에서 불용으로 등록한 재고(등록 매장) + 불용 가져가기로 확정돼 받은 재고(받은 매장)
+// 판매 = 추적 시작 이후 판매. 포스 데이터의 누적 판매(품목 7번째 칸, 매장별)를 시작 시점 값과 비교해 계산
+var TRK={},trkCol=null,trkBusy={};
+function cumOf(store,code){var it=byCode[code],i=S.indexOf(store);if(!it||i<0||!it[6])return null;var v=it[6][i];return typeof v==='number'?v:null;}
+function spPairs(){
+  var m={};
+  function add(store,code,q,at,kind){if(!byCode[code]||S.indexOf(store)<0)return;var k=store+'__'+code,x=m[k];
+    if(!x)x=m[k]={key:k,store:store,item:code,reg:0,got:0,at:at};x.at=Math.min(x.at,at||x.at);x[kind]+=q;}
+  Object.keys(SP).forEach(function(k){var d=SP[k];if(d&&d.qty>0)add(d.store,d.item,d.qty-(d.taken||0),d.at||Date.now(),'reg');});
+  docs().forEach(function(d){if(isSp(d)&&d.status==='ok'&&d.send>0)add(d.to,d.item,d.send,d.rat||d.at,'got');});
+  return m;
+}
+function ensureTracks(m){
+  if(!trkCol)return;
+  Object.keys(m).forEach(function(k){
+    var t=TRK[k],x=m[k],c=cumOf(x.store,x.item);
+    if(trkBusy[k])return;
+    if(!t){trkBusy[k]=1;var ref=trkCol.doc(k);
+      db.runTransaction(function(tx){return tx.get(ref).then(function(s){if(!s.exists)tx.set(ref,{store:x.store,item:x.item,at:x.at,cum:c});});}).catch(function(){}).then(function(){delete trkBusy[k];});}
+    else if(t.cum==null&&c!=null){trkBusy[k]=1;trkCol.doc(k).update({cum:c}).catch(function(){}).then(function(){delete trkBusy[k];});}
+  });
+}
+function renderRank(){
+  var m=spPairs();ensureTracks(m);
+  if(tab!=='rank')return;
+  var live=items.some(function(it){return !!it[6];});
+  $('rkNote').textContent='대상: 이 사이트에서 불용으로 등록했거나 불용 가져가기로 받은 재고. 판매 = 등록·받은 뒤에 실제로 팔린 수량(불용 수량까지만 셈). 포스 연동 후부터 쌓임.';
+  var per=S.map(function(s,i){return {i:i,sold:0,hold:0,list:[]};});
+  Object.keys(m).forEach(function(k){var x=m[k],t=TRK[k],i=S.indexOf(x.store),c=cumOf(x.store,x.item);
+    var hold=x.reg+x.got,sold=(t&&t.cum!=null&&c!=null)?Math.min(hold,Math.max(0,c-t.cum)):0;
+    per[i].sold+=sold;per[i].hold+=hold;per[i].list.push({it:byCode[x.item],sold:sold,reg:x.reg,got:x.got,st:Math.max(0,effStock(byCode[x.item])[i]),at:t?t.at:x.at});});
+  per.forEach(function(p){p.list.sort(function(a,b){return b.sold-a.sold||b.got+b.reg-a.got-a.reg;});});
+  per=per.filter(function(p){return p.list.length;});
+  per.sort(function(a,b){return b.sold-a.sold||b.hold-a.hold||a.i-b.i;});
+  var cc=$('rkCat');cc.textContent='';
+  var box=$('rkList');box.textContent='';
+  var tot=per.reduce(function(a,p){return a+p.sold;},0);
+  box.appendChild(el('div','small',live?('불용 재고 판매 합계 '+tot+'개 · 매장을 누르면 품목별로 펼쳐집니다'):'포스가 아직 연결되지 않아 판매 수량은 0으로 표시됩니다. 연결되면 그때부터 판매가 쌓여 순위가 바뀝니다.'));
+  if(!per.length){box.appendChild(el('div','empty','아직 불용으로 등록되거나 가져간 재고가 없습니다.'));return;}
+  var mx=per[0].sold,rank=0,prev=-1;
+  per.forEach(function(p,k){
+    if(p.sold!==prev){rank=k+1;prev=p.sold;}
+    var r=el('div','rk'+(p.i===me?' mine':'')+(p.sold>0&&rank<=3?' top':''));
+    r.appendChild(el('div','no',p.sold>0?String(rank):'–'));
+    var nm=el('div','nm');var dot=el('i');dot.style.background=SC[p.i%SC.length];nm.appendChild(dot);nm.appendChild(document.createTextNode(S[p.i]+(p.i===me?' (우리)':'')));r.appendChild(nm);
+    var sm=el('div','sum',p.sold+'개 판매');sm.appendChild(el('small','','불용 '+p.hold+'개 · '+p.list.length+'개 품목'));r.appendChild(sm);
+    var bar=el('div','bar'),bb=el('b');bb.style.width=(mx?p.sold/mx*100:0)+'%';bb.style.background=SC[p.i%SC.length];bar.appendChild(bb);r.appendChild(bar);
+    var its=el('div','its');
+    p.list.slice(0,5).forEach(function(x){var sp=el('span');sp.appendChild(document.createTextNode(x.it[1]+' '));sp.appendChild(el('em','',x.sold+'개'));its.appendChild(sp);});
+    if(p.list.length>5)its.appendChild(el('span','small','외 '+(p.list.length-5)+'개'));
+    r.appendChild(its);
+    if(rkF.open===p.i){
+      var mo=el('div','more ovx'),tb=el('table');head(tb,[['품목'],['구분'],['등록',1],['받음',1],['판매',1],['현재 재고',1],['시작']]);
+      p.list.forEach(function(x){var tr=el('tr');cell(tr,x.it[1]);cell(tr,catOf(x.it));cell(tr,x.reg||'–',1);cell(tr,x.got||'–',1);cell(tr,x.sold,1);cell(tr,x.st,1);var td=cell(tr,fmtT(x.at));td.className='tm';tb.appendChild(tr);});
+      mo.appendChild(tb);r.appendChild(mo);
+    }
+    r.addEventListener('click',function(){rkF.open=rkF.open===p.i?-1:p.i;renderRank();});
+    box.appendChild(r);
+  });
+}
 function slowRows(){
   var rows=[];
   items.forEach(function(it){
@@ -741,7 +820,7 @@ function renderSlow(){
   });
 }
 
-function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderSlow();renderLive();renderCart();}
+function renderAll(){calcDL();renderPick();renderInbox();renderSurplus();renderSlow();renderRank();renderLive();renderCart();}
 
 // ---------- 이벤트 ----------
 $('chg').addEventListener('click',openGate);
@@ -761,7 +840,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(t){
   t.addEventListener('click',function(){
     Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.toggle('on',x===t);});
     tab=t.getAttribute('data-tab');
-    ['pick','inbox','surplus','slow','live'].forEach(function(k){$(k).hidden=k!==tab;});
+    ['pick','inbox','surplus','slow','rank','live'].forEach(function(k){$(k).hidden=k!==tab;});
     renderAll();
   });
 });
@@ -773,6 +852,8 @@ try{
   firebase.initializeApp(cfg);
   db=firebase.firestore();col=db.collection('transfers');
   spCol=db.collection('surplus');
+  trkCol=db.collection('sptrack');
+  trkCol.onSnapshot(function(qs){var m={};qs.forEach(function(d){m[d.id]=d.data();});TRK=m;renderRank();},function(){});
   // 포스 연동용: inventory/latest 문서에 {json: DATA와 같은 형식 문자열}이 들어오면 실시간 교체
   db.collection('inventory').doc('latest').onSnapshot(function(x){
     if(!x.exists)return;try{var nd=JSON.parse(x.data().json||'null');
@@ -781,7 +862,7 @@ try{
     }catch(e){}
   },function(){});
   spCol.onSnapshot(function(qs){var m={};qs.forEach(function(d){m[d.id]=d.data();});SP=m;
-    Object.keys(spEdits).forEach(function(k){var d=SP[spId(me,k)];if((d?d.qty:0)===spEdits[k])delete spEdits[k];});renderSurplus();},function(){});
+    Object.keys(spEdits).forEach(function(k){var d=SP[spId(me,k)];if((d?d.qty:0)===spEdits[k])delete spEdits[k];});renderSurplus();renderRank();},function(){});
   var timeout=setTimeout(function(){setStatus(false,'연결이 늦어지고 있습니다');},10000);
   col.onSnapshot(function(qs){
     clearTimeout(timeout);
