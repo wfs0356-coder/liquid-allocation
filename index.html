@@ -953,7 +953,7 @@ function renderCands(){
   var n=L.c.length;
   if(cdOnly)$('cdTitle').textContent=n===1?'새 불용 후보: '+L.c[0].it[1]+' · 불용으로 등록할까요?':'새 불용 후보 '+n+'개가 생겼습니다. 한 번에 확인해 주세요';
   else $('cdTitle').textContent=n?'불용 후보 '+n+'개가 있습니다. 불용으로 등록할까요?':'지금은 불용 후보가 없습니다';
-  $('cdLead').textContent=(cdOnly?'지난 알림 이후 새로 기준을 넘은 품목을 모아서 보여드립니다(알림은 하루 한 번). ':'')+S[me]+' 기준으로 판매가 없거나 재고가 너무 많이 쌓인 품목입니다. 추천 수량이 미리 들어가 있으니 확인만 하고 [한 번에 등록]을 누르면 됩니다. 판매 기준: 매장 판매 기록 '+D.days[me]+'일.';
+  $('cdLead').textContent=(cdOnly?'새로 기준을 넘은 품목을 모아서 한 번에 보여드립니다. ':'')+S[me]+' 기준으로 판매가 없거나 재고가 너무 많이 쌓인 품목입니다. 추천 수량이 미리 들어가 있으니 확인만 하고 [한 번에 등록]을 누르면 됩니다. 판매 기준: 매장 판매 기록 '+D.days[me]+'일.';
   if(n){
     var tb=el('table');head(tb,[[''],['품목'],['이유'],['우리 재고',1],['등록 수량',1],['']]);
     L.c.forEach(function(x){
@@ -1003,31 +1003,36 @@ $('cdClose').addEventListener('click',function(){$('cdm').hidden=true;});
 $('cdOpen').addEventListener('click',function(){openCands(null);});
 $('cdpill').addEventListener('click',function(){openCands(null);});
 function newKey(){return 'alloc_cand_new_'+me;}
-function popKey(){return 'alloc_cand_pop_'+me;}
-function today(){var d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
 function updPill(){var n=candList().c.length,nw=Object.keys(getJ(newKey())).length,p=$('cdpill');p.hidden=!n;p.textContent='불용 후보 '+n+'개'+(nw?' · 새 '+nw:'');}
-// 알림 규칙 (여러 품목이 따로따로 기준을 넘어도 알림이 시끄럽지 않게)
-// · 처음 쓸 때: 전체 후보를 한 번에
-// · 그 뒤: 새로 후보가 된 품목은 '새 후보 목록'에 모아 두고, 하루 한 번만 목록으로 한꺼번에 알림
-// · 알림이 이미 뜬 날 새로 생긴 품목은 창 없이 위쪽 버튼 숫자(새 n)만 늘어남 → 다음 날 첫 접속 때 한꺼번에
-var cdTimer=null;
+// 알림 규칙: 새로 불용 후보가 된 품목은 낱개로 띄우지 않고 모아서 한 번에 띄운다
+// · 새 후보가 생기면 바로 띄우지 않고 '묶음 대기'를 시작
+// · 마지막 새 후보가 생긴 뒤 10초 동안 추가가 없으면 그때까지 모인 품목을 한 창에 띄움
+// · 계속 새 후보가 이어져도 첫 후보가 생긴 지 60초가 되면 그때까지 모인 것을 띄움
+// · 창이 열려 있는 동안 생긴 새 후보는 새 창 없이 열려 있는 목록에 바로 추가
+var CAND_WAIT_MS=10000,CAND_MAX_MS=60000,cdTimer=null,cdFirstAt=0;
 function checkCands(){
   if(me<0||!loaded.t||!loaded.s)return;
   var first=false;try{first=localStorage.getItem(knownKey())===null;}catch(e){}
-  var L=candList(),kn=getJ(knownKey()),nw=getJ(newKey()),next={},now=Date.now();
-  L.c.forEach(function(x){var c=x.it[0];next[c]=1;if(!kn[c]&&!first)nw[c]=nw[c]||now;});
+  var L=candList(),kn=getJ(knownKey()),nw=getJ(newKey()),next={},fresh=[],now=Date.now();
+  L.c.forEach(function(x){var c=x.it[0];next[c]=1;if(!kn[c]&&!first){if(!nw[c])fresh.push(c);nw[c]=nw[c]||now;}});
   Object.keys(nw).forEach(function(c){if(!next[c])delete nw[c];});
   setJ(knownKey(),next);setJ(newKey(),nw);updPill();
-  if(!$('cdm').hidden){if(cdStep===1)renderCands();return;}
+  if(!$('cdm').hidden){
+    if(cdStep===1&&cdOnly&&fresh.length){fresh.forEach(function(c){if(cdOnly.indexOf(c)<0){cdOnly.push(c);cdSel[c]=true;}});clearNew(fresh);}
+    if(cdStep===1)renderCands();return;
+  }
   if(!$('gate').hidden)return;
-  if(first&&L.c.length){setJ(popKey(),{d:today()});openCands(null);return;}
-  var codes=Object.keys(nw);
-  if(!codes.length||getJ(popKey()).d===today())return;
-  // 같은 시점에 여러 품목이 연달아 바뀌어도 한 번에 모아서 띄우도록 잠깐 기다림
-  clearTimeout(cdTimer);cdTimer=setTimeout(function(){
-    var cs=Object.keys(getJ(newKey()));if(!cs.length||!$('cdm').hidden||getJ(popKey()).d===today())return;
-    setJ(popKey(),{d:today()});openCands(cs);
-  },3000);
+  if(first&&L.c.length){openCands(null);return;}
+  if(!Object.keys(nw).length)return;
+  if(!cdFirstAt)cdFirstAt=now;
+  var wait=Math.max(0,Math.min(CAND_WAIT_MS,cdFirstAt+CAND_MAX_MS-now));
+  clearTimeout(cdTimer);cdTimer=setTimeout(fireCands,wait);
+}
+function fireCands(){
+  cdTimer=null;cdFirstAt=0;
+  var cs=Object.keys(getJ(newKey()));if(!cs.length)return;
+  if(!$('cdm').hidden||!$('gate').hidden)return;
+  openCands(cs);
 }
 function clearNew(codes){var nw=getJ(newKey());(codes||Object.keys(nw)).forEach(function(c){delete nw[c];});setJ(newKey(),nw);updPill();}
 
