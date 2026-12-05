@@ -746,10 +746,16 @@ function writeSp(code,q){
 }
 $('spSave').addEventListener('click',function(){
   var ps=pendingSp();if(!ps.length)return;var b=$('spSave');b.disabled=true;b.textContent='등록 중';
-  Promise.all(ps.map(function(c){return writeSp(c,spEdits[c]).then(function(){return true;},function(){return false;});})).then(function(r){
-    var ok=r.filter(Boolean).length;b.textContent='등록하기';
-    if(ok===ps.length)toast('등록했습니다 · '+ok+'건','ok');else toast(ok+'건 등록, '+(ps.length-ok)+'건 실패 — 다시 눌러 주세요','no');
-    renderSurplus();
+  var fresh={},shown=[];ps.forEach(function(c){if(spEdits[c]>0){shown.push(c);if(savedSp(c)===0)fresh[c]=spEdits[c];}});
+  Promise.all(ps.map(function(c){return writeSp(c,spEdits[c]).then(function(){return c;},function(){return null;});})).then(function(r){
+    var okc=r.filter(Boolean),ok=okc.length;b.textContent='등록하기';
+    Object.keys(fresh).forEach(function(c){if(okc.indexOf(c)<0)delete fresh[c];});
+    autoOffer(fresh).then(function(n){
+      if(ok===ps.length)toast('등록했습니다 · '+ok+'건'+(n?' · '+n+'개 매장에 자동 제안':''),'ok');else toast(ok+'건 등록, '+(ps.length-ok)+'건 실패 — 다시 눌러 주세요','no');
+      renderSurplus();
+      var show=shown.filter(function(c){return okc.indexOf(c)>=0;});
+      if(show.length){cdDone=show;cdStep=2;$('cdm').hidden=false;renderCands();}
+    });
   });
 });
 function cancelTake(code,from,done){
@@ -929,9 +935,10 @@ function candList(){
   c.sort(function(a,b){return (a.why==='none'?0:1)-(b.why==='none'?0:1)||b.sug-a.sug;});
   return {c:c,trash:trash};
 }
-var cdSel={},cdQty={},cdStep=1,cdDone=[];
+var cdSel={},cdQty={},cdStep=1,cdDone=[],cdOnly=null;
+// onlyNew가 있으면 '새로 후보가 된 품목'만 따로 보여주는 즉시 알림, 없으면 전체 후보 목록
 function openCands(onlyNew){
-  var L=candList();cdSel={};cdQty={};cdStep=1;cdDone=[];
+  var L=candList();cdSel={};cdQty={};cdStep=1;cdDone=[];cdOnly=onlyNew&&onlyNew.length?onlyNew.slice():null;
   L.c.forEach(function(x){cdSel[x.it[0]]=!onlyNew||onlyNew.indexOf(x.it[0])>=0;cdQty[x.it[0]]=x.sug;});
   $('cdm').hidden=false;renderCands();
 }
@@ -939,9 +946,12 @@ function renderCands(){
   if($('cdm').hidden)return;
   var body=$('cdBody');body.textContent='';
   if(cdStep===2){renderCandStep2(body);return;}
-  var L=candList(),n=L.c.length;
-  $('cdTitle').textContent=n?'불용 후보 '+n+'개가 있습니다. 불용으로 등록할까요?':'지금은 불용 후보가 없습니다';
-  $('cdLead').textContent=S[me]+' 기준으로 판매가 없거나 재고가 너무 많이 쌓인 품목입니다. 추천 수량이 미리 들어가 있으니 확인만 하고 [한 번에 등록]을 누르면 됩니다. 판매 기준: 매장 판매 기록 '+D.days[me]+'일.';
+  var L=candList(),all=L.c.length;
+  if(cdOnly){L.c=L.c.filter(function(x){return cdOnly.indexOf(x.it[0])>=0;});if(!L.c.length)cdOnly=null,L=candList();}
+  var n=L.c.length;
+  if(cdOnly)$('cdTitle').textContent=n===1?'새 불용 후보: '+L.c[0].it[1]+' · 불용으로 등록할까요?':'새 불용 후보 '+n+'개가 생겼습니다. 불용으로 등록할까요?';
+  else $('cdTitle').textContent=n?'불용 후보 '+n+'개가 있습니다. 불용으로 등록할까요?':'지금은 불용 후보가 없습니다';
+  $('cdLead').textContent=(cdOnly?'방금 기준을 넘어 불용 후보가 된 품목입니다. ':'')+S[me]+' 기준으로 판매가 없거나 재고가 너무 많이 쌓인 품목입니다. 추천 수량이 미리 들어가 있으니 확인만 하고 [한 번에 등록]을 누르면 됩니다. 판매 기준: 매장 판매 기록 '+D.days[me]+'일.';
   if(n){
     var tb=el('table');head(tb,[[''],['품목'],['이유'],['우리 재고',1],['등록 수량',1],['']]);
     L.c.forEach(function(x){
@@ -964,6 +974,7 @@ function renderCands(){
   }
   var ft=el('div','foot');ft.id='cdFoot';var sp=el('span','sp');
   var later=el('button','btn g','나중에');later.addEventListener('click',function(){$('cdm').hidden=true;});
+  if(cdOnly&&all>n){var al=el('button','lnk2','전체 후보 '+all+'개 보기');al.addEventListener('click',function(){openCands(null);});ft.insertBefore(al,ft.firstChild);}
   var go=el('button','btn');go.id='cdGo';go.addEventListener('click',regCands);
   ft.appendChild(sp);ft.appendChild(later);if(n)ft.appendChild(go);body.appendChild(ft);updFoot();
 }
@@ -973,13 +984,15 @@ function regCands(){
   var b=$('cdGo');b.disabled=true;b.textContent='등록 중';
   Promise.all(ks.map(function(c){return writeSp(c,cdQty[c]).then(function(){return c;},function(){return null;});})).then(function(r){
     cdDone=r.filter(Boolean);var fail=ks.length-cdDone.length;
-    toast(cdDone.length+'개 불용 등록'+(fail?', '+fail+'개 실패':''),fail?'no':'ok');
-    cdStep=2;renderCands();
+    var q={};cdDone.forEach(function(c){q[c]=cdQty[c];});
+    autoOffer(q).then(function(n){
+      toast(cdDone.length+'개 불용 등록'+(n?' · '+n+'개 매장에 자동 제안':'')+(fail?', '+fail+'개 실패':''),fail?'no':'ok');
+      cdStep=2;renderCands();});
   });
 }
 function renderCandStep2(body){
-  $('cdTitle').textContent='등록했습니다 · 이제 잘 팔 매장으로 보내 보세요';
-  $('cdLead').textContent='방금 등록한 품목을 잘 파는 매장 순서입니다. 추천 수량 = 그 매장 90일 판매량 − 현재 재고. [보내기 제안]을 누르면 그 매장에 바로 알림이 갑니다. 다른 매장이 직접 와서 가져갈 수도 있습니다.';
+  $('cdTitle').textContent='등록했습니다 · 잘 팔 매장 추천';
+  $('cdLead').textContent='각 품목을 가장 잘 파는 매장 1곳에는 이미 자동으로 보내기 제안을 보냈습니다(그 매장 담당자가 [받기]를 눌러야 확정). 다른 매장에도 보내려면 [보내기 제안]을 누르세요. 추천 수량 = 그 매장 90일 판매량 − 현재 재고.';
   var any=false;cdDone.forEach(function(code){var c=recCard(code);if(c){body.appendChild(c);any=true;}});
   if(!any)body.appendChild(el('div','empty','지금 받을 여유가 있는 매장이 없습니다. 다른 매장이 불용 재고 탭에서 직접 가져갈 수 있습니다.'));
   var ft=el('div','foot');ft.appendChild(el('span','sp'));var cl=el('button','btn','완료');cl.addEventListener('click',function(){$('cdm').hidden=true;});ft.appendChild(cl);body.appendChild(ft);
@@ -992,10 +1005,13 @@ function updPill(){var n=candList().c.length,p=$('cdpill');p.hidden=!n;p.textCon
 function checkCands(){
   if(me<0||!loaded.t||!loaded.s)return;
   updPill();
+  var first=false;try{first=localStorage.getItem(knownKey())===null;}catch(e){}
   var L=candList(),kn=getJ(knownKey()),fresh=[],next={};
   L.c.forEach(function(x){next[x.it[0]]=1;if(!kn[x.it[0]])fresh.push(x.it[0]);});
   setJ(knownKey(),next);
-  if(fresh.length&&$('cdm').hidden&&$('gate').hidden)openCands(fresh);
+  // 처음 접속: 전체 후보 한 번에 / 그 뒤: 새로 기준을 넘은 품목만 즉시 따로 알림
+  if(fresh.length&&$('cdm').hidden&&$('gate').hidden)openCands(first?null:fresh);
+  else if(fresh.length&&!$('cdm').hidden&&cdStep===1&&cdOnly){fresh.forEach(function(c){if(cdOnly.indexOf(c)<0){cdOnly.push(c);cdSel[c]=true;}});renderCands();}
   else if(!$('cdm').hidden&&cdStep===1)renderCands();
 }
 
@@ -1014,7 +1030,8 @@ function recCard(code){
   var rs=recStores(code).slice(0,4);
   if(!rs.length){box.appendChild(el('div','small','이 품목을 판 매장이 없습니다. 다른 매장이 직접 가져갈 수 있도록 불용 재고 목록에 올라가 있습니다.'));return box;}
   rs.forEach(function(r,k){
-    var row=el('div','row');row.appendChild(el('span','sn',(k+1)+'. '+S[r.j]));
+    var row=el('div','row');var sn=el('span','sn',(k+1)+'. '+S[r.j]);row.appendChild(sn);
+    var bs=bestStore(code);if(bs&&bs.j===r.j)sn.appendChild(el('span','tag rec','자동 추천'));
     var dl=r.daily<0.1?'하루 0.1개 미만':'하루 '+(Math.round(r.daily*10)/10)+'개';row.appendChild(el('span','inf',dl+' 판매('+r.sold+'개/'+D.days[r.j]+'일) · 재고 '+r.st+'개'+(left<=0?'':(r.need?' · 추천 '+Math.min(r.need,left)+'개':' · 재고 충분'))));
     var d=T[ofId(r.j,code,me)];
     if(d&&d.status==='offer'){
@@ -1048,6 +1065,16 @@ function sendOffer(code,to,n,done){
     if(x.exists&&x.data().status!=='no')throw {m:'이미 제안했거나 받은 품목입니다.'};
     tx.set(ref,{to:S[to],from:S[me],item:code,qty:n,at:Date.now(),status:'offer',send:0,rat:0});
   });}).then(function(){done&&done(null);}).catch(function(e){done&&done(e&&e.m?e.m:'제안하지 못했습니다. 잠시 후 다시 눌러 주세요.');});
+}
+// 불용 등록 즉시: 그 품목을 가장 잘 파는 매장 1곳에 자동으로 보내기 제안 (받는 매장이 [받기]를 눌러야 확정)
+function bestStore(code){var rs=recStores(code).filter(function(r){return r.need>0;});return rs.length?rs[0]:null;}
+function autoOffer(qmap){
+  var codes=Object.keys(qmap||{});if(!codes.length)return Promise.resolve(0);
+  return Promise.all(codes.map(function(code){
+    var b=bestStore(code);if(!b)return 0;
+    var n=Math.min(b.need,qmap[code]);if(n<=0)return 0;
+    return new Promise(function(res){sendOffer(code,b.j,n,function(err){res(err?0:1);});});
+  })).then(function(r){return r.reduce(function(a,x){return a+x;},0);});
 }
 function cancelOffersFor(code){docs().forEach(function(d){if(isOf(d)&&d.from===S[me]&&d.item===code&&d.status==='offer')col.doc(d._id).delete();});}
 function offersIn(){return me<0?[]:docs().filter(function(d){return isOf(d)&&d.to===S[me]&&d.status==='offer';});}
@@ -1090,7 +1117,7 @@ function checkOffers(){
   var fresh=ofs.filter(function(d){return !ofSeen[d._id+'@'+d.at];});
   if(!fresh.length)return;
   fresh.forEach(function(d){ofSeen[d._id+'@'+d.at]=1;});setJ(k,ofSeen);
-  $('ofLead').textContent=fresh.map(function(d){return d.from+'이(가) '+nameOf(d.item)+' '+d.qty+'개를 보내겠다고 합니다.';}).join(' ');
+  $('ofLead').textContent=fresh.map(function(d){return d.from+'이(가) 불용 재고 '+nameOf(d.item)+' '+d.qty+'개를 보내겠다고 합니다.';}).join(' ')+' 받을지 받은 요청 탭에서 선택해 주세요.';
   var tb=$('ofTb');tb.textContent='';head(tb,[['보내는 매장'],['품목'],['수량',1],['우리 판매',1]]);
   fresh.forEach(function(d){var it=byCode[d.item],tr=el('tr');cell(tr,d.from);cell(tr,nameOf(d.item)).style.whiteSpace='normal';cell(tr,d.qty,1);num(tr,it?it[4][me]:0);tb.appendChild(tr);});
   $('ofm').hidden=false;
